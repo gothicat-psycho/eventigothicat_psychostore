@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0f12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Archivio Vocali · COLD PRINT</title>
+<style>
+:root{
+  --bg:#0f0f12; --panel:#18181d; --panel2:#202027; --line:#2c2c35;
+  --txt:#ececf1; --mute:#9a9aa8; --acc:#7fd3ff; --acc2:#b388ff; --ok:#25d366; --bad:#ff7a8a;
+  --r:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;font-size:15px;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input{font:inherit;color:inherit}
+.hidden{display:none!important}
+
+/* login */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.login-card{max-width:360px;width:100%;text-align:center}
+.brand{font-size:11px;letter-spacing:.22em;color:var(--acc);font-weight:700;text-transform:uppercase}
+.login-card h1{font-size:28px;margin:8px 0 6px;letter-spacing:-.01em}
+.login-card p{color:var(--mute);line-height:1.5;margin-bottom:22px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--acc);color:#0b0b0e;font-weight:700;border-radius:999px;padding:12px 20px}
+.btn.ghost{background:var(--panel2);color:var(--txt);font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+.err{color:var(--bad);margin-top:14px;font-size:13px;line-height:1.4}
+
+/* shell */
+#app{max-width:1200px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+header{position:sticky;top:0;z-index:5;background:rgba(15,15,18,.92);backdrop-filter:blur(10px);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
+.hrow{display:flex;align-items:center;gap:10px}
+.htitle{font-size:20px;font-weight:800;letter-spacing:-.01em}
+.ver{font-size:11px;color:var(--mute);background:var(--panel2);border-radius:6px;padding:2px 6px;margin-left:4px;font-weight:600}
+.hright{margin-left:auto;display:flex;align-items:center;gap:8px}
+.who{font-size:12px;color:var(--mute)}
+.search{margin-top:10px;display:flex;align-items:center;gap:8px;background:var(--panel2);border-radius:10px;padding:0 12px;height:40px}
+.search input{flex:1;background:none;border:0;outline:0;font-size:15px}
+.search svg{flex:none;opacity:.6}
+.tabs{display:flex;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+.tab{font-size:13px;padding:7px 12px;border-radius:999px;background:var(--panel2);color:var(--mute);white-space:nowrap}
+.tab.on{background:var(--acc);color:#000;font-weight:700}
+main{flex:1;padding:14px 16px calc(30px + env(safe-area-inset-bottom))}
+
+/* layout desktop */
+.split{display:block}
+@media(min-width:900px){
+  .split{display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:start}
+  .split .left{position:sticky;top:150px;max-height:calc(100vh - 170px);overflow:auto}
+  .back{display:none!important}
+}
+@media(max-width:899px){ .split.detail-open .left{display:none} .split:not(.detail-open) .right{display:none} }
+
+/* topics */
+.topic{width:100%;text-align:left;display:flex;gap:10px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:8px}
+.topic.sel{border-color:var(--acc)}
+.dot{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:none}
+.tname{font-weight:700;font-size:15px}
+.tdesc{font-size:12.5px;color:var(--mute);margin-top:2px;line-height:1.35}
+.tmeta{margin-left:auto;text-align:right;flex:none;font-size:11.5px;color:var(--mute)}
+.badge{display:inline-block;font-size:11px;font-weight:800;background:var(--acc2);color:#000;border-radius:6px;padding:1px 6px;margin-bottom:3px}
+
+/* detail */
+.back{font-size:14px;color:var(--acc);margin-bottom:8px;display:inline-block}
+.dhead{display:flex;align-items:center;gap:10px}
+.dhead h2{font-size:22px;letter-spacing:-.01em}
+.dsub{color:var(--mute);font-size:13px;margin:4px 0 14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.lbl{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--acc);font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.lbl .sp{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:500;color:var(--mute)}
+.riass ul{padding-left:18px}
+.riass li{margin:5px 0;line-height:1.45;font-size:14.5px}
+.empty{color:var(--mute);font-size:14px;line-height:1.5}
+
+/* todo */
+.todo{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.todo:first-of-type{border-top:0}
+.cb{width:20px;height:20px;border:2px solid var(--mute);border-radius:5px;flex:none;margin-top:1px;display:flex;align-items:center;justify-content:center}
+.cb.ok{background:var(--ok);border-color:var(--ok)}
+.cb.ok::after{content:"";width:5px;height:10px;border:solid #000;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.todo .tx{flex:1;font-size:14.5px;line-height:1.4}
+.todo.done .tx{color:var(--mute);text-decoration:line-through}
+.todo .meta{font-size:11.5px;color:var(--mute);margin-top:2px}
+.pill{font-size:11px;border-radius:6px;padding:1px 6px;background:var(--panel2);color:var(--mute);white-space:nowrap}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.filters .tab{font-size:12.5px}
+
+/* messages */
+.day{font-size:12px;color:var(--mute);text-transform:capitalize;margin:16px 0 6px;font-weight:600}
+.msg{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:11px 12px;margin-bottom:8px}
+.msg.mat{border-left:3px solid var(--acc)}
+.msg.adr{border-left:3px solid var(--acc2)}
+.mh{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mute)}
+.mh b{color:var(--txt);font-weight:700}
+.play{width:30px;height:30px;border-radius:50%;background:var(--panel2);display:flex;align-items:center;justify-content:center;flex:none}
+.play svg{width:12px;height:12px;fill:var(--txt)}
+.play.on{background:var(--acc)} .play.on svg{fill:#000}
+.nota{font-size:14.5px;line-height:1.45;margin-top:7px;font-weight:600}
+.trasc{font-size:13.5px;line-height:1.5;color:#cfcfd8;margin-top:6px;white-space:pre-wrap}
+.trasc.q{color:var(--mute);font-style:italic}
+.more{color:var(--acc);font-size:12.5px;margin-top:4px}
+.tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.tag{font-size:11px;padding:2px 7px;border-radius:6px;background:var(--panel2);display:inline-flex;gap:5px;align-items:center}
+.tag i{width:7px;height:7px;border-radius:50%;display:inline-block}
+mark{background:rgba(127,211,255,.28);color:inherit;border-radius:3px;padding:0 1px}
+.loadmore{display:block;margin:12px auto}
+.count{color:var(--mute);font-size:13px;margin-bottom:8px}
+
+/* import */
+.imp label{display:block;font-size:13px;color:var(--mute);margin:12px 0 6px}
+.bar{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;background:var(--acc);width:0}
+.log{font-size:12.5px;color:var(--mute);margin-top:8px;line-height:1.5;white-space:pre-wrap}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:999px;font-size:13px;z-index:20}
+</style>
+</head>
+<body>
+
+<div id="loading" style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:var(--mute)">Caricamento…</div>
+
+<section id="login" class="hidden">
+  <div class="login-card">
+    <div class="brand">COLD PRINT</div>
+    <h1>Archivio Vocali</h1>
+    <p>I vocali tra Matteo e Adriano, trascritti e divisi per argomento.</p>
+    <button class="btn" id="btnLogin">Accedi con Google</button>
+    <div class="err" id="loginErr"></div>
+    <div style="margin-top:28px;font-size:11px;color:var(--mute)" class="vtxt"></div>
+  </div>
+</section>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="hrow">
+      <div>
+        <div class="brand">COLD PRINT</div>
+        <div class="htitle">Archivio Vocali <span class="ver vtxt"></span></div>
+      </div>
+      <div class="hright">
+        <span class="who" id="who"></span>
+        <button class="btn ghost" style="padding:6px 12px;font-size:12px" id="btnOut">Esci</button>
+      </div>
+    </div>
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Cerca nei vocali… es. furgone, DHL, Hellfest" autocomplete="off">
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-v="argomenti">Argomenti</button>
+      <button class="tab" data-v="dafare">Da fare</button>
+      <button class="tab" data-v="tutti">Tutti i messaggi</button>
+      <button class="tab hidden" data-v="importa" id="tabImp">Importa</button>
+    </div>
+  </header>
+  <main id="main"></main>
+</div>
+
+<script type="module">
+const VERSIONE = "v1.0";
+document.querySelectorAll(".vtxt").forEach(e => e.textContent = VERSIONE);
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA2JfG0qqoun5cMi8xcTyV7VPZDvvvs6B4",
+  authDomain: "coldprint-mail.firebaseapp.com",
+  projectId: "coldprint-mail",
+  storageBucket: "coldprint-mail.firebasestorage.app",
+  messagingSenderId: "424226135524",
+  appId: "1:424226135524:web:fbd268a847a162d6793bf1"
+};
+const AUTORIZZATI = ["matteo.lassandro@gmail.com", "coldprintsas@gmail.com"];
+const COL = { msg: "vocali_messaggi", arg: "vocali_argomenti", todo: "vocali_dafare" };
+const AUDIO_DIR = "vocali/audio/";
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const norm = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const MESI = ["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
+const GIORNI = ["domenica","lunedì","martedì","mercoledì","giovedì","venerdì","sabato"];
+function fmtDay(d){ const x=new Date(d+"T12:00:00"); return `${GIORNI[x.getDay()]} ${x.getDate()} ${MESI[x.getMonth()]} ${x.getFullYear()}`; }
+function rel(d){ if(!d) return ""; const x=new Date(d.slice(0,10)+"T12:00:00"), t=new Date(); t.setHours(12,0,0,0);
+  const g=Math.round((t-x)/864e5); if(g<=0) return "oggi"; if(g===1) return "ieri"; if(g<7) return GIORNI[x.getDay()].slice(0,3);
+  return `${x.getDate()} ${MESI[x.getMonth()].slice(0,3)}`; }
+function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2200); }
+
+/* ---------- stato ---------- */
+const S = { args: [], msgs: [], todos: [], view: "argomenti", topic: null, q: "", todoChi: "tutti", todoStorico: false, todoFatti: false, limit: 60, user: null };
+let fb = null; // funzioni firebase, null in modalita' test
+
+
+async function startFirebase(){
+  const V = "10.12.2";
+  const [{ initializeApp }, A, F, ST] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`),
+    import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`),
+    import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`),
+    import(`https://www.gstatic.com/firebasejs/${V}/firebase-storage.js`)
+  ]);
+  const app = initializeApp(firebaseConfig);
+  const auth = A.getAuth(app), db = F.getFirestore(app), storage = ST.getStorage(app);
+  fb = { A, F, ST, auth, db, storage };
+  $("#btnLogin").onclick = async () => {
+    $("#loginErr").textContent = "";
+    try { await A.signInWithPopup(auth, new A.GoogleAuthProvider()); }
+    catch(e){ $("#loginErr").textContent = "Accesso non riuscito: " + (e.code || e.message); }
+  };
+  $("#btnOut").onclick = () => A.signOut(auth);
+  A.onAuthStateChanged(auth, async u => {
+    $("#loading").classList.add("hidden");
+    if (!u) { $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); return; }
+    if (!AUTORIZZATI.includes((u.email||"").toLowerCase())) {
+      $("#loginErr").textContent = `L'account ${u.email} non è autorizzato.`; await A.signOut(auth); return;
+    }
+    S.user = u; $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+    $("#who").textContent = u.email.startsWith("matteo") ? "Matteo" : "COLD PRINT";
+    await loadData();
+  });
+}
+
+async function loadData(){
+  $("#main").innerHTML = `<div class="empty">Carico l'archivio…</div>`;
+  const { F, db } = fb;
+  try {
+    const [a, m, t] = await Promise.all([ F.getDocs(F.collection(db, COL.arg)), F.getDocs(F.collection(db, COL.msg)), F.getDocs(F.collection(db, COL.todo)) ]);
+    S.args = a.docs.map(d => d.data()).sort((x,y)=>x.n-y.n);
+    S.msgs = m.docs.map(d => d.data());
+    S.todos = t.docs.map(d => ({ ...d.data(), _id: d.id }));
+  } catch(e) {
+    $("#main").innerHTML = `<div class="card"><div class="err">Non riesco a leggere i dati: ${esc(e.code||e.message)}.<br>Controlla le regole di Firestore.</div></div>`;
+    return;
+  }
+  prepData(); route();
+}
+
+function startMock(){
+  $("#loading").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#who").textContent = "Matteo";
+  const d = window.__MOCK__;
+  S.args = d.argomenti; S.msgs = d.messaggi; S.todos = d.dafare.map((t,i)=>({ ...t, _id: "t"+i }));
+  prepData(); route();
+}
+
+function prepData(){
+  S.msgs.forEach(m => { m._k = m.data + " " + m.ora + " " + String(m.id).padStart(6,"0");
+    m._s = norm(m.testo + " " + Object.values(m.note||{}).join(" ")); });
+  S.msgs.sort((a,b) => a._k < b._k ? 1 : -1);
+  S.byArg = Object.fromEntries(S.args.map(a => [a.n, a]));
+  S.byId = Object.fromEntries(S.msgs.map(m => [m.id, m]));
+  if (!S.msgs.length || location.hash === "#importa") $("#tabImp").classList.remove("hidden");
+  if (!S.msgs.length) S.view = "importa";
+  setTabs();
+}
+
+/* ---------- navigazione ---------- */
+$("#tabs").onclick = e => { const b = e.target.closest(".tab"); if(!b) return; S.view = b.dataset.v; S.topic = null; S.limit = 60; setTabs(); route(); window.scrollTo(0,0); };
+function setTabs(){ document.querySelectorAll(".tab[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === S.view && !S.q)); }
+let qT; $("#q").oninput = e => { clearTimeout(qT); qT = setTimeout(()=>{ S.q = e.target.value.trim(); S.limit = 60; setTabs(); route(); }, 200); };
+
+function route(){
+  stopAudio();
+  if (S.q) return renderSearch();
+  if (S.view === "dafare") return renderTodos();
+  if (S.view === "tutti") return renderAll();
+  if (S.view === "importa") return renderImport();
+  renderTopics();
+}
+
+/* ---------- argomenti ---------- */
+function newCount(n){ const lim = new Date(Date.now() - 3*864e5).toISOString().slice(0,10); return S.msgs.filter(m => m.argomenti.includes(n) && m.data >= lim && m.tipo==="vocale").length; }
+function topicList(){
+  const list = [...S.args].sort((a,b) => (b.ultimo||"").localeCompare(a.ultimo||""));
+  return list.map(a => { const nn = newCount(a.n);
+    return `<button class="topic ${S.topic===a.n?"sel":""}" data-n="${a.n}">
+      <span class="dot" style="background:${a.colore}"></span>
+      <span><div class="tname">${esc(a.nome)}</div><div class="tdesc">${esc(a.descrizione)}</div></span>
+      <span class="tmeta">${nn?`<span class="badge">${nn} nuovi</span><br>`:""}${a.conteggio} msg<br>${rel(a.ultimo)}</span></button>`; }).join("");
+}
+function renderTopics(){
+  $("#main").innerHTML = `<div class="split ${S.topic?"detail-open":""}"><div class="left">${topicList()}</div><div class="right" id="right"></div></div>`;
+  $("#main .left").onclick = e => { const b = e.target.closest(".topic"); if(!b) return; S.topic = +b.dataset.n; S.limit = 40; renderTopics(); if (innerWidth<900) window.scrollTo(0,0); };
+  if (S.topic) renderTopic(S.topic);
+  else if (innerWidth >= 900 && S.args.length) { $("#right").innerHTML = `<div class="card empty">Scegli un argomento a sinistra, oppure cerca una parola in alto.</div>`; }
+}
+function bullets(t){
+  const lines = String(t||"").split("\n").map(s=>s.trim()).filter(Boolean);
+  if (!lines.length) return `<div class="empty">Riassunto non ancora disponibile.</div>`;
+  return `<ul>${lines.map(l=>`<li>${esc(l.replace(/^[-•*]\s*/,""))}</li>`).join("")}</ul>`;
+}
+function renderTopic(n){
+  const a = S.byArg[n]; const ms = S.msgs.filter(m => m.argomenti.includes(n));
+  const td = S.todos.filter(t => (t.argomenti||[]).includes(n) && !t.storico && !t.fatto);
+  const voc = ms.filter(m=>m.tipo==="vocale").length;
+  $("#right").innerHTML = `
+    <button class="back" id="back">‹ Argomenti</button>
+    <div class="dhead"><span class="dot" style="background:${a.colore};margin:0"></span><h2>${esc(a.nome)}</h2></div>
+    <div class="dsub">${ms.length} messaggi · ${voc} vocali · ultimo ${rel(a.ultimo)}</div>
+    <div class="card riass"><div class="lbl">Riassunto</div>${bullets(a.riassunto)}</div>
+    <div class="card"><div class="lbl">Da fare <span class="sp">${td.length} aperte</span></div>${td.length?td.map(todoRow).join(""):`<div class="empty">Niente in sospeso.</div>`}</div>
+    <div class="lbl" style="margin-top:18px">Messaggi</div>
+    <div id="msgs">${msgList(ms, n)}</div>`;
+  $("#back").onclick = () => { S.topic = null; renderTopics(); };
+  bindRows($("#right"));
+}
+
+/* ---------- messaggi ---------- */
+function hl(text){ if(!S.q) return esc(text); const words = norm(S.q).split(/\s+/).filter(w=>w.length>1); if(!words.length) return esc(text);
+  let out = esc(text); const src = norm(out);
+  // evidenzia mantenendo il testo originale
+  const marks = []; words.forEach(w => { let i = 0; while((i = src.indexOf(w, i)) !== -1){ marks.push([i, i+w.length]); i += w.length; } });
+  marks.sort((a,b)=>a[0]-b[0]); let res = "", p = 0;
+  for (const [s,e] of marks){ if (s < p) continue; res += out.slice(p,s) + "<mark>" + out.slice(s,e) + "</mark>"; p = e; }
+  return res + out.slice(p);
+}
+function msgRow(m, n){
+  const cls = m.chi === "Matteo" ? "mat" : "adr";
+  const nota = n ? (m.note||{})[n] : Object.values(m.note||{})[0];
+  let body = "";
+  if (m.tipo === "vocale") {
+    const long = m.testo.length > 260;
+    body = `${nota?`<div class="nota">${hl(nota)}</div>`:""}
+      <div class="trasc q" data-full="${long?1:0}">${hl(long ? m.testo.slice(0,260)+"…" : m.testo)}</div>
+      ${long?`<button class="more" data-more="${m.id}">Leggi tutto</button>`:""}`;
+  } else if (m.tipo === "allegato") {
+    body = `<div class="trasc">📎 ${esc(m.testo)}</div>`;
+  } else {
+    body = `<div class="trasc">${hl(m.testo)}</div>${nota?`<div class="nota" style="font-size:13px;font-weight:500;color:var(--mute)">${hl(nota)}</div>`:""}`;
+  }
+  const tags = (!n || m.argomenti.length > 1) ? `<div class="tags">${m.argomenti.filter(x=>x!==n).map(x=>{const a=S.byArg[x]; return a?`<span class="tag"><i style="background:${a.colore}"></i>${esc(a.nome)}</span>`:"";}).join("")}</div>` : "";
+  return `<div class="msg ${cls}" id="msg-${m.id}">
+    <div class="mh">${m.tipo==="vocale"?`<button class="play" data-audio="${esc(m.audio)}"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></button>`:""}
+      <b>${m.chi}</b> · ${m.ora}${m.tipo==="vocale"?" · vocale":""}</div>
+    ${body}${tags}</div>`;
+}
+function msgList(ms, n){
+  if (!ms.length) return `<div class="empty">Nessun messaggio.</div>`;
+  const shown = ms.slice(0, S.limit); let html = "", last = "";
+  for (const m of shown){ if (m.data !== last){ html += `<div class="day">${fmtDay(m.data)}</div>`; last = m.data; } html += msgRow(m, n); }
+  if (ms.length > S.limit) html += `<button class="btn ghost loadmore" data-loadmore="1">Mostra altri (${ms.length - S.limit})</button>`;
+  return html;
+}
+function bindRows(root){
+  root.onclick = e => {
+    const p = e.target.closest(".play"); if (p) return playAudio(p);
+    const mo = e.target.closest("[data-more]"); if (mo){ const m = S.byId[mo.dataset.more]; const t = mo.previousElementSibling; t.innerHTML = hl(m.testo); mo.remove(); return; }
+    if (e.target.closest("[data-loadmore]")) { S.limit += 60; route(); return; }
+    const cb = e.target.closest("[data-todo]"); if (cb) return toggleTodo(cb.dataset.todo);
+    const go = e.target.closest("[data-gomsg]"); if (go){ const m = S.byId[go.dataset.gomsg]; if(!m) return; S.q=""; $("#q").value=""; S.view="argomenti"; S.topic = m.argomenti[0]; S.limit = 2000; setTabs(); renderTopics(); const el = document.getElementById("msg-"+m.id); if (el){ el.scrollIntoView({block:"center"}); el.style.borderColor = "var(--acc)"; } return; }
+  };
+}
+
+/* ---------- audio ---------- */
+let player = null, playingBtn = null;
+function stopAudio(){ if (player){ player.pause(); player = null; } if (playingBtn) playingBtn.classList.remove("on"); playingBtn = null; }
+async function playAudio(btn){
+  if (playingBtn === btn){ stopAudio(); return; }
+  stopAudio(); playingBtn = btn; btn.classList.add("on");
+  try {
+    let url;
+    if (fb) { url = await fb.ST.getDownloadURL(fb.ST.ref(fb.storage, AUDIO_DIR + btn.dataset.audio)); }
+    else { throw new Error("test"); }
+    player = new Audio(url); player.onended = stopAudio; await player.play();
+  } catch(e){ stopAudio(); toast("Audio non disponibile"); }
+}
+
+/* ---------- da fare ---------- */
+function todoRow(t){
+  const a = (t.argomenti||[]).map(x=>S.byArg[x]).filter(Boolean)[0];
+  return `<div class="todo ${t.fatto?"done":""}"><button class="cb ${t.fatto?"ok":""}" data-todo="${t._id}" aria-label="fatto"></button>
+    <div class="tx">${hl(t.cosa)}<div class="meta">${t.chi?`<span class="pill">${esc(t.chi)}</span> `:""}${a?`<span class="pill" style="color:${a.colore}">${esc(a.nome)}</span> `:""}${rel(t.data)} · <button class="more" data-gomsg="${t.msg}" style="margin:0">vedi messaggio</button></div></div></div>`;
+}
+async function toggleTodo(id){
+  const t = S.todos.find(x=>x._id===id); if(!t) return; t.fatto = !t.fatto;
+  if (fb) { try { await fb.F.updateDoc(fb.F.doc(fb.db, COL.todo, id), { fatto: t.fatto, fattoDa: S.user.email, fattoIl: new Date().toISOString() }); }
+            catch(e){ t.fatto = !t.fatto; toast("Non salvato: " + (e.code||e.message)); } }
+  route();
+}
+function renderTodos(){
+  let list = S.todos.filter(t => (S.todoStorico || !t.storico) && (S.todoFatti || !t.fatto) && (S.todoChi==="tutti" || t.chi===S.todoChi));
+  list.sort((a,b)=> (a.data<b.data?1:-1));
+  const f = (k,v,l) => `<button class="tab ${S[k]===v?"on":""}" data-f="${k}" data-v="${v}">${l}</button>`;
+  $("#main").innerHTML = `
+    <div class="filters">${f("todoChi","tutti","Tutti")}${f("todoChi","Matteo","Matteo")}${f("todoChi","Adriano","Adriano")}
+      <button class="tab ${S.todoStorico?"on":""}" data-tg="todoStorico">Anche più vecchie di 2 settimane</button>
+      <button class="tab ${S.todoFatti?"on":""}" data-tg="todoFatti">Mostra fatte</button></div>
+    <div class="count">${list.length} cose da fare</div>
+    <div class="card">${list.length ? list.map(todoRow).join("") : `<div class="empty">Niente da fare con questi filtri.</div>`}</div>`;
+  const root = $("#main"); bindRows(root);
+  const base = root.onclick;
+  root.onclick = e => { const b = e.target.closest("[data-f]"); if (b){ S[b.dataset.f] = b.dataset.v; return renderTodos(); }
+    const g = e.target.closest("[data-tg]"); if (g){ S[g.dataset.tg] = !S[g.dataset.tg]; return renderTodos(); } base(e); };
+}
+
+/* ---------- tutti / ricerca ---------- */
+function renderAll(){
+  $("#main").innerHTML = `<div class="count">${S.msgs.length} messaggi di lavoro, dal più recente</div>${msgList(S.msgs, null)}`;
+  bindRows($("#main"));
+}
+function renderSearch(){
+  const words = norm(S.q).split(/\s+/).filter(Boolean);
+  const res = S.msgs.filter(m => words.every(w => m._s.includes(w)));
+  const tds = S.todos.filter(t => words.every(w => norm(t.cosa).includes(w)) && !t.fatto);
+  $("#main").innerHTML = `<div class="count">${res.length} messaggi trovati per “${esc(S.q)}”</div>
+    ${tds.length?`<div class="card"><div class="lbl">Da fare</div>${tds.slice(0,8).map(todoRow).join("")}</div>`:""}
+    ${msgList(res, null)}`;
+  bindRows($("#main"));
+}
+
+/* ---------- importazione ---------- */
+function renderImport(){
+  $("#main").innerHTML = `<div class="card imp">
+    <div class="lbl">Importa archivio</div>
+    <p class="empty">Carica i dati preparati sul Mac. Si fa una volta sola: poi i vocali nuovi arriveranno da WhatsApp.</p>
+    <label>1 · File <b>import_vocali.json</b> (cartella APP VOCALI)</label>
+    <input type="file" id="fJson" accept=".json,application/json">
+    <button class="btn" id="bJson" style="margin-top:10px">Importa testi e argomenti</button>
+    <div class="bar"><i id="pJson"></i></div><div class="log" id="lJson"></div>
+    <label style="margin-top:22px">2 · Cartella <b>estratto/audio</b> (i file dei vocali)</label>
+    <input type="file" id="fAudio" webkitdirectory multiple>
+    <button class="btn" id="bAudio" style="margin-top:10px">Carica gli audio</button>
+    <div class="bar"><i id="pAudio"></i></div><div class="log" id="lAudio"></div>
+  </div>`;
+  $("#bJson").onclick = importJson; $("#bAudio").onclick = importAudio;
+}
+async function importJson(){
+  const f = $("#fJson").files[0]; if (!f) return toast("Scegli il file import_vocali.json");
+  if (!fb) return toast("Non disponibile in modalità test");
+  const btn = $("#bJson"); btn.disabled = true; const log = t => $("#lJson").textContent = t;
+  try {
+    const d = JSON.parse(await f.text()); const { F, db } = fb;
+    const ops = [];
+    d.argomenti.forEach(a => ops.push([F.doc(db, COL.arg, String(a.n)), a]));
+    d.messaggi.forEach(m => ops.push([F.doc(db, COL.msg, "m" + m.id), m]));
+    d.dafare.forEach((t,i) => ops.push([F.doc(db, COL.todo, "t" + i), t]));
+    for (let i = 0; i < ops.length; i += 400){
+      const b = F.writeBatch(db); ops.slice(i, i+400).forEach(([r, v]) => b.set(r, v)); await b.commit();
+      const done = Math.min(i+400, ops.length); $("#pJson").style.width = (done/ops.length*100)+"%"; log(`Salvati ${done} di ${ops.length}…`);
+    }
+    log(`Fatto: ${d.messaggi.length} messaggi, ${d.argomenti.length} argomenti, ${d.dafare.length} cose da fare.`);
+    await loadData(); S.view = "importa"; renderImport(); $("#lJson").textContent = "Importazione completata ✓";
+  } catch(e){ log("Errore: " + (e.code||e.message)); }
+  btn.disabled = false;
+}
+async function importAudio(){
+  const files = [...$("#fAudio").files].filter(f => /\.opus$/i.test(f.name)); if (!files.length) return toast("Scegli la cartella audio");
+  if (!fb) return toast("Non disponibile in modalità test");
+  const btn = $("#bAudio"); btn.disabled = true; const { ST, storage } = fb; let done = 0, err = 0;
+  const queue = [...files];
+  async function worker(){ while (queue.length){ const f = queue.shift();
+      try { await ST.uploadBytes(ST.ref(storage, AUDIO_DIR + f.name), f, { contentType: "audio/ogg" }); } catch(e){ err++; console.warn(f.name, e); }
+      done++; $("#pAudio").style.width = (done/files.length*100)+"%"; $("#lAudio").textContent = `Caricati ${done} di ${files.length}${err?` · errori: ${err}`:""}`; } }
+  await Promise.all(Array.from({length: 6}, worker));
+  $("#lAudio").textContent += err ? "\nAlcuni file non sono stati caricati: riprova, ricarica solo quelli mancanti." : "\nAudio caricati ✓";
+  btn.disabled = false;
+}
+
+/* ---------- avvio ---------- */
+if (window.__MOCK__) { startMock(); } else { startFirebase(); }
+</script>
+</body>
+</html>
