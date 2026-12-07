@@ -1574,7 +1574,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '3.7.0'; // aggiornare ad ogni modifica
+const VERSION = '3.8.0'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -1883,7 +1883,7 @@ function avviaListeners() {
   _unsubscribeData = DOC_REF.onSnapshot(snap => {
     if (!snap.exists) return;
     const nuovi = snap.data();
-    const campiLeggeri = ['fornitori','loghi','ordini','eventi','movimentiAcc','accessori','nextFornId','nextLogoId','nextOrdId','nextMovId','nextVendId','nextMovAccId','nextEvId','snapshots','prezziCzk','blankArticoli','blankOrdini','nextBlankId','nextBlankOrdId','blankToppe','bacheca','nextBachecaId','correzioneNapoli140825','completamentoNapoli67','trasferimenti','nextTrId','puliziaTourResiduo0821','azzeramentoTour021226','inventarioCheck'];
+    const campiLeggeri = ['fornitori','loghi','ordini','eventi','movimentiAcc','accessori','nextFornId','nextLogoId','nextOrdId','nextMovId','nextVendId','nextMovAccId','nextEvId','snapshots','prezziCzk','blankArticoli','blankOrdini','nextBlankId','nextBlankOrdId','blankToppe','blankToppePrezzi','bacheca','nextBachecaId','correzioneNapoli140825','completamentoNapoli67','trasferimenti','nextTrId','puliziaTourResiduo0821','azzeramentoTour021226','inventarioCheck'];
     campiLeggeri.forEach(k => { if (nuovi[k] !== undefined) db[k] = nuovi[k]; });
     invalidateAll();
     updateFooter();
@@ -6910,6 +6910,10 @@ function ensureBlankStructures() {
   }
   TOPPE_BLANK_TIPI.forEach(t => { if (db.blankToppe[t.id] === undefined) db.blankToppe[t.id] = 0; });
 
+  // v3.8.0 — prezzo di acquisto delle toppe blank, una voce per tipo.
+  if (!db.blankToppePrezzi) db.blankToppePrezzi = {};
+  TOPPE_BLANK_TIPI.forEach(t => { if (db.blankToppePrezzi[t.id] === undefined) db.blankToppePrezzi[t.id] = 0; });
+
   // v3.6.1 — Le "Toppe per Tarocchi" erano finite per sbaglio fra le categorie
   // del blank TESSILE: il loro posto è qui, fra le toppe. Se la riga sbagliata
   // è già stata creata la togliamo, portandoci dietro la quantità eventualmente
@@ -6935,6 +6939,22 @@ function getBlankTaglie(catId) {
 function totaleArticoloBlank(art) {
   if (!art.qty) return 0;
   return Object.values(art.qty).reduce((a, v) => a + (parseInt(v)||0), 0);
+}
+
+// ── Valore del blank ──
+// Il prezzo è quello di acquisto del capo grezzo, per pezzo: il valore di una
+// riga è prezzo × pezzi. Una riga senza prezzo vale 0 e non rompe i totali.
+function prezzoArticoloBlank(art) { return parseFloat(art && art.prezzo) || 0; }
+function valoreArticoloBlank(art) { return totaleArticoloBlank(art) * prezzoArticoloBlank(art); }
+function valoreBlankTessile() {
+  ensureBlankStructures();
+  return db.blankArticoli.reduce((a, art) => a + valoreArticoloBlank(art), 0);
+}
+function prezzoToppaBlank(tipoId) { return parseFloat((db.blankToppePrezzi || {})[tipoId]) || 0; }
+function valoreToppaBlank(tipoId) { return (parseInt(db.blankToppe[tipoId]) || 0) * prezzoToppaBlank(tipoId); }
+function valoreBlankToppe() {
+  ensureBlankStructures();
+  return TOPPE_BLANK_TIPI.reduce((a, t) => a + valoreToppaBlank(t.id), 0);
 }
 
 // ── STOCK BLANK ──
@@ -7007,6 +7027,36 @@ function aggiornaCellaBlank(artId, taglia, val) {
   // aggiorna totale riga senza ridisegnare tutto
   const totEl = document.getElementById(`blank-tot-${artId}`);
   if (totEl) totEl.textContent = totaleArticoloBlank(art) + ' pz';
+  const valEl = document.getElementById(`blank-val-${artId}`);
+  if (valEl) valEl.textContent = valoreArticoloBlank(art) > 0 ? fmt(valoreArticoloBlank(art)) : '';
+  aggiornaTotaliGruppiBlank();
+}
+
+// Prezzo di acquisto del capo grezzo, per pezzo.
+function aggiornaPrezzoBlank(artId, val) {
+  ensureBlankStructures();
+  const art = db.blankArticoli.find(a => a.id === artId);
+  if (!art) return;
+  const n = parseFloat(String(val).replace(',', '.'));
+  art.prezzo = isNaN(n) || n < 0 ? 0 : n;
+  saveDBFields({ blankArticoli: db.blankArticoli });
+  renderBlankMetrics();
+  const valEl = document.getElementById(`blank-val-${artId}`);
+  if (valEl) valEl.textContent = valoreArticoloBlank(art) > 0 ? fmt(valoreArticoloBlank(art)) : '';
+  aggiornaTotaliGruppiBlank();
+}
+
+// Ricalcola le intestazioni di gruppo senza ridisegnare le schede, così non si
+// perde il campo che si sta compilando.
+function aggiornaTotaliGruppiBlank() {
+  GRUPPI_BLANK.forEach(g => {
+    const el = document.getElementById('blank-gruppo-tot-' + g.replace(/[^a-z]/gi, ''));
+    if (!el) return;
+    const righe = db.blankArticoli.filter(a => ((getCatBlank(a.catId) || {}).gruppo || 'Tessile') === g);
+    const pz = righe.reduce((s, a) => s + totaleArticoloBlank(a), 0);
+    const val = righe.reduce((s, a) => s + valoreArticoloBlank(a), 0);
+    el.textContent = `${righe.length} ${righe.length === 1 ? 'articolo' : 'articoli'} · ${pz} pz` + (val > 0 ? ` · ${fmt(val)}` : '');
+  });
 }
 
 function eliminaArticoloBlank(artId) {
@@ -7036,8 +7086,8 @@ function renderBlankMetrics() {
   el.innerHTML = `
     <div class="metric"><div class="metric-label">T-Shirt Uomo</div><div class="metric-value">${perCat['tshirt_uomo']||0}</div></div>
     <div class="metric"><div class="metric-label">T-Shirt Donna</div><div class="metric-value">${perCat['tshirt_donna']||0}</div></div>
-    <div class="metric"><div class="metric-label">Canotte</div><div class="metric-value">${perCat['canotte']||0}</div></div>
     <div class="metric"><div class="metric-label">Totale blank</div><div class="metric-value green">${totGlob}</div><div class="metric-sub">${db.blankArticoli.length} articoli</div></div>
+    <div class="metric"><div class="metric-label">Valore blank tessile</div><div class="metric-value">${fmt(valoreBlankTessile())}</div><div class="metric-sub">a prezzo acquisto</div></div>
   `;
 }
 
@@ -7142,6 +7192,13 @@ function renderStockBlank() {
           return '';
         })()}
         <span id="blank-tot-${art.id}" style="font-size:13px;font-weight:700;color:var(--text2);margin-left:auto">${tot} pz</span>
+        <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text3)">€
+          <input type="number" min="0" step="0.01" value="${prezzoArticoloBlank(art) || ''}" placeholder="0.00"
+            title="Prezzo di acquisto per pezzo" onchange="aggiornaPrezzoBlank(${art.id},this.value)"
+            style="width:72px;padding:5px 6px;text-align:right;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:13px">
+          <span style="color:var(--text3)">/pz</span>
+        </span>
+        <span id="blank-val-${art.id}" style="font-size:13px;font-weight:700;color:var(--green);min-width:74px;text-align:right">${valoreArticoloBlank(art) > 0 ? fmt(valoreArticoloBlank(art)) : ''}</span>
         <button onclick="eliminaArticoloBlank(${art.id})" title="Elimina articolo" style="padding:3px 9px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--red);cursor:pointer;font-size:12px">✕</button>
       </div>
       ${cellsHtml}
@@ -7155,10 +7212,11 @@ function renderStockBlank() {
     const diGruppo = articoli.filter(a => ((getCatBlank(a.catId) || {}).gruppo || 'Tessile') === g);
     if (!diGruppo.length) return '';
     const tot = diGruppo.reduce((s, a) => s + totaleArticoloBlank(a), 0);
+    const val = diGruppo.reduce((s, a) => s + valoreArticoloBlank(a), 0);
     return `<div style="display:flex;align-items:baseline;gap:10px;margin:18px 0 10px">
         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text2)">${g}</div>
         <div style="flex:1;height:1px;background:var(--border)"></div>
-        <div style="font-size:12px;font-weight:600;color:var(--text3)">${diGruppo.length} ${diGruppo.length === 1 ? 'articolo' : 'articoli'} · ${tot} pz</div>
+        <div id="blank-gruppo-tot-${g.replace(/[^a-z]/gi,'')}" style="font-size:12px;font-weight:600;color:var(--text3)">${diGruppo.length} ${diGruppo.length === 1 ? 'articolo' : 'articoli'} · ${tot} pz${val > 0 ? ' · ' + fmt(val) : ''}</div>
       </div>` + diGruppo.map(cardHtml).join('');
   }).join('');
 }
@@ -7174,6 +7232,7 @@ function renderBlankToppeMetrics() {
     <div class="metric"><div class="metric-label">Toppe Quadrate</div><div class="metric-value">${db.blankToppe['quadrate']||0}</div></div>
     <div class="metric"><div class="metric-label">Rettangolari (tutte)</div><div class="metric-value">${(db.blankToppe['rett_piccole']||0)+(db.blankToppe['rett_medie']||0)+(db.blankToppe['rett_grandi']||0)}</div></div>
     <div class="metric"><div class="metric-label">Totale toppe blank</div><div class="metric-value green">${tot}</div></div>
+    <div class="metric"><div class="metric-label">Valore toppe blank</div><div class="metric-value">${fmt(valoreBlankToppe())}</div><div class="metric-sub">a prezzo acquisto</div></div>
   `;
 }
 
@@ -7183,6 +7242,18 @@ function aggiornaToppaBlank(tipoId, val) {
   db.blankToppe[tipoId] = isNaN(n) || n < 0 ? 0 : n;
   saveDBFields({ blankToppe: db.blankToppe });
   renderBlankToppeMetrics();
+  const el = document.getElementById(`toppa-val-${tipoId}`);
+  if (el) el.textContent = valoreToppaBlank(tipoId) > 0 ? fmt(valoreToppaBlank(tipoId)) : '';
+}
+
+function aggiornaPrezzoToppa(tipoId, val) {
+  ensureBlankStructures();
+  const n = parseFloat(String(val).replace(',', '.'));
+  db.blankToppePrezzi[tipoId] = isNaN(n) || n < 0 ? 0 : n;
+  saveDBFields({ blankToppePrezzi: db.blankToppePrezzi });
+  renderBlankToppeMetrics();
+  const el = document.getElementById(`toppa-val-${tipoId}`);
+  if (el) el.textContent = valoreToppaBlank(tipoId) > 0 ? fmt(valoreToppaBlank(tipoId)) : '';
 }
 
 function renderStockBlankToppe() {
@@ -7192,11 +7263,20 @@ function renderStockBlankToppe() {
   grid.innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">` +
     TOPPE_BLANK_TIPI.map(t => {
       const v = db.blankToppe[t.id] || 0;
-      return `<div style="display:flex;align-items:center;gap:14px;padding:12px 16px;background:var(--surface2);border-radius:var(--radius-lg);border:1px solid var(--border)">
+      const p = prezzoToppaBlank(t.id);
+      const val = valoreToppaBlank(t.id);
+      return `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;background:var(--surface2);border-radius:var(--radius-lg);border:1px solid var(--border)">
         <span style="font-weight:600;font-size:14px;min-width:220px">${t.label}</span>
         <input type="number" min="0" value="${v}" onchange="aggiornaToppaBlank('${t.id}',this.value)"
           style="width:90px;padding:10px 6px;text-align:center;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:16px;font-weight:700">
         <span style="font-size:12px;color:var(--text3)">pz</span>
+        <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text3);margin-left:auto">€
+          <input type="number" min="0" step="0.01" value="${p || ''}" placeholder="0.00"
+            title="Prezzo di acquisto per pezzo" onchange="aggiornaPrezzoToppa('${t.id}',this.value)"
+            style="width:72px;padding:6px;text-align:right;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:13px">
+          <span style="color:var(--text3)">/pz</span>
+        </span>
+        <span id="toppa-val-${t.id}" style="font-size:14px;font-weight:700;color:var(--green);min-width:86px;text-align:right">${val > 0 ? fmt(val) : ''}</span>
       </div>`;
     }).join('') + `</div>`;
 }
