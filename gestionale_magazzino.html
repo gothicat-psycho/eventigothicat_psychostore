@@ -191,6 +191,23 @@
   .stock-cat-label.cat-can     { background: #D1FAE5; color: #065F46; }
   .stock-cat-label.cat-shop    { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); }
   .stock-cat-label.cat-teli    { background: #E0E7FF; color: #3730A3; }
+  /* Famiglie del blank: un colore per tipo di capo */
+  .stock-cat-label.fam-tshirt  { background: #DBEAFE; color: #1E40AF; }
+  .stock-cat-label.fam-long    { background: #E0E7FF; color: #3730A3; }
+  .stock-cat-label.fam-tank    { background: #D1FAE5; color: #065F46; }
+  .stock-cat-label.fam-jumper  { background: #FFE0CC; color: #9A3412; }
+  .stock-cat-label.fam-zip     { background: #F3E8FF; color: #6B21A8; }
+  .stock-cat-label.fam-crop    { background: #FCE7F3; color: #9D174D; }
+  .stock-cat-label.fam-shopper { background: #FEF3C7; color: #92400E; }
+  .stock-cat-label.fam-zaini   { background: #E2E8F0; color: #334155; }
+  .stock-cat-label.fam-altro   { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); }
+  /* Fascia di genere dentro un gruppo del blank */
+  .blank-genere { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+                  padding: 2px 10px; border-radius: 99px; }
+  .blank-genere.g-uomo    { background: #DBEAFE; color: #1E40AF; }
+  .blank-genere.g-donna   { background: #FCE7F3; color: #9D174D; }
+  .blank-genere.g-bambino { background: #FEF3C7; color: #92400E; }
+  .blank-genere.g-unisex  { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); }
   .stock-cat-tot { font-size: 14px; font-weight: 600; font-family: 'IBM Plex Mono', monospace; vertical-align: middle; }
   .stock-cat-tot.cat-uomo    { color: #1E40AF; }
   .stock-cat-tot.cat-donna   { color: #9D174D; }
@@ -1574,7 +1591,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '3.8.0'; // aggiornare ad ogni modifica
+const VERSION = '3.9.0'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -1602,51 +1619,64 @@ const TAGLIE_BLANK_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // già nel nome della categoria. (I menù sono generati da questo elenco:
 // aggiungendo una riga qui compare ovunque da sola.)
 const CATEGORIE_BLANK = [
-  { id: 'tshirt_uomo',    label: 'T-Shirt Uomo',    taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
-  { id: 'tshirt_donna',   label: 'T-Shirt Donna',   taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
-  { id: 'tshirt_bambino', label: 'T-Shirt Bambino', taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Tessile' },
-  { id: 'canotte',        label: 'Canotte Unisex',  taglie: true,  taglieLista: TAGLIE_BLANK_CANOTTE, gruppo: 'Tessile' },
-  { id: 'shoppers',       label: 'Shopper',         taglie: false, taglieLista: [],                   gruppo: 'Tessile' },
+  { id: 'tshirt_uomo',    label: 'T-Shirt Uomo',    taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'tshirt_donna',   label: 'T-Shirt Donna',   taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile', famiglia: 'tshirt', genere: 'donna' },
+  { id: 'tshirt_bambino', label: 'T-Shirt Bambino', taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Tessile', famiglia: 'tshirt', genere: 'bambino' },
+  { id: 'canotte',        label: 'Canotte Unisex',  taglie: true,  taglieLista: TAGLIE_BLANK_CANOTTE, gruppo: 'Tessile', famiglia: 'tank', genere: 'unisex' },
+  { id: 'shoppers',       label: 'Shopper',         taglie: false, taglieLista: [],                   gruppo: 'Tessile', famiglia: 'shopper', genere: 'unisex' },
 
   // ── Tessile (aggiunte 07/12/2026) ──
-  { id: 'zip_hoodies_nero',      label: 'Zip Hoodies Nero',        taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
-  { id: 'jumper_nero',           label: 'Jumper Nero',             taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
-  { id: 'long_uomo_nero',        label: 'Long Sleeves Uomo Nero',  taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
-  { id: 'long_uomo_bianco',      label: 'Long Sleeves Uomo Bianco',taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
-  { id: 'tshirt_uomo_bianco',    label: 'T-Shirt Uomo Bianco',     taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
-  { id: 'tank_uomo_nere',        label: 'Tank Uomo Nere',          taglie: true, taglieLista: TAGLIE_BLANK_CANOTTE, gruppo: 'Tessile' },
-  { id: 'long_donna_nero',       label: 'Long Sleeves Donna Nero', taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
-  { id: 'long_donna_bianco',     label: 'Long Sleeves Donna Bianco',taglie:true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
-  { id: 'tank_donna_nere',       label: 'Tank Donna Nere',         taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
-  { id: 'tank_donna_bianche',    label: 'Tank Donna Bianche',      taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
-  { id: 'tshirt_donna_bianco',   label: 'T-Shirt Donna Bianco',    taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
+  { id: 'zip_hoodies_nero',      label: 'Zip Hoodies Nero',        taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile', famiglia: 'zip', genere: 'uomo' },
+  { id: 'jumper_nero',           label: 'Jumper Nero',             taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile', famiglia: 'jumper', genere: 'uomo' },
+  { id: 'long_uomo_nero',        label: 'Long Sleeves Uomo Nero',  taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile', famiglia: 'long', genere: 'uomo' },
+  { id: 'long_uomo_bianco',      label: 'Long Sleeves Uomo Bianco',taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile', famiglia: 'long', genere: 'uomo' },
+  { id: 'tshirt_uomo_bianco',    label: 'T-Shirt Uomo Bianco',     taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'tank_uomo_nere',        label: 'Tank Uomo Nere',          taglie: true, taglieLista: TAGLIE_BLANK_CANOTTE, gruppo: 'Tessile', famiglia: 'tank', genere: 'uomo' },
+  { id: 'long_donna_nero',       label: 'Long Sleeves Donna Nero', taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile', famiglia: 'long', genere: 'donna' },
+  { id: 'long_donna_bianco',     label: 'Long Sleeves Donna Bianco',taglie:true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile', famiglia: 'long', genere: 'donna' },
+  { id: 'tank_donna_nere',       label: 'Tank Donna Nere',         taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile', famiglia: 'tank', genere: 'donna' },
+  { id: 'tank_donna_bianche',    label: 'Tank Donna Bianche',      taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile', famiglia: 'tank', genere: 'donna' },
+  { id: 'tshirt_donna_bianco',   label: 'T-Shirt Donna Bianco',    taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile', famiglia: 'tshirt', genere: 'donna' },
 
   // ── Shopper / Zaini — senza taglie, solo quantità ──
-  { id: 'zaini_nero',       label: 'Zaini Nero',       taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
-  { id: 'zaini_grigio',     label: 'Zaini Grigio',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
-  { id: 'shopper_bianco',   label: 'Shopper Bianco',   taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
-  { id: 'shopper_natural',  label: 'Shopper Natural',  taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
-  { id: 'shopper_lilla',    label: 'Shopper Lilla',    taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
-  { id: 'shopper_rosa',     label: 'Shopper Rosa',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
-  { id: 'shopper_nero',     label: 'Shopper Nero',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
+  { id: 'zaini_nero',       label: 'Zaini Nero',       taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini', famiglia: 'zaini', genere: 'unisex' },
+  { id: 'zaini_grigio',     label: 'Zaini Grigio',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini', famiglia: 'zaini', genere: 'unisex' },
+  { id: 'shopper_bianco',   label: 'Shopper Bianco',   taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini', famiglia: 'shopper', genere: 'unisex' },
+  { id: 'shopper_natural',  label: 'Shopper Natural',  taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini', famiglia: 'shopper', genere: 'unisex' },
+  { id: 'shopper_lilla',    label: 'Shopper Lilla',    taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini', famiglia: 'shopper', genere: 'unisex' },
+  { id: 'shopper_rosa',     label: 'Shopper Rosa',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini', famiglia: 'shopper', genere: 'unisex' },
+  { id: 'shopper_nero',     label: 'Shopper Nero',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini', famiglia: 'shopper', genere: 'unisex' },
 
   // ── Extra — qui la marca fa parte del nome ──
-  { id: 'x_tsh_uomo_fotl_bianco',   label: 'T-Shirt Uomo FOTL Bianco',          taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
-  { id: 'x_tsh_donna_stedman_bianco', label: 'T-Shirt Donna Stedman Bianco',    taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
-  { id: 'x_tsh_bimbo_jhk_bianco',   label: 'T-Shirt Bimbo JHK Bianco',          taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Extra' },
-  { id: 'x_tsh_uomo_jhk_grigio',    label: 'T-Shirt Uomo JHK Grigio',           taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
-  { id: 'x_tsh_uomo_fotl_verdebot', label: 'T-Shirt Uomo FOTL Verde Bottiglia', taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
-  { id: 'x_tsh_uomo_jhk_ocra',      label: 'T-Shirt Uomo JHK Giallo Ocra',      taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
-  { id: 'x_tsh_uomo_fotl_navy',     label: 'T-Shirt Uomo FOTL Navy',            taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
-  { id: 'x_tsh_donna_jhk_navy',     label: 'T-Shirt Donna JHK Navy',            taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
-  { id: 'x_tsh_uomo_roly_subl',     label: 'T-Shirt Uomo Roly Sublimatica',     taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
-  { id: 'x_tsh_donna_roly_subl',    label: 'T-Shirt Donna Roly Sublimatica',    taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
-  { id: 'x_crop_jhk_nero',          label: 'Crop Top JHK Nero',                 taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
-  { id: 'x_tsh_uomo_gildan_nero',   label: 'T-Shirt Uomo Gildan Nero',          taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
-  { id: 'x_tsh_donna_gildan_nero',  label: 'T-Shirt Donna Gildan Nero',         taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
-  { id: 'x_tsh_bimbo_nero',         label: 'T-Shirt Bimbo Nero',                taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Extra' },
+  { id: 'x_tsh_uomo_fotl_bianco',   label: 'T-Shirt Uomo FOTL Bianco',          taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'x_tsh_donna_stedman_bianco', label: 'T-Shirt Donna Stedman Bianco',    taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra', famiglia: 'tshirt', genere: 'donna' },
+  { id: 'x_tsh_bimbo_jhk_bianco',   label: 'T-Shirt Bimbo JHK Bianco',          taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Extra', famiglia: 'tshirt', genere: 'bambino' },
+  { id: 'x_tsh_uomo_jhk_grigio',    label: 'T-Shirt Uomo JHK Grigio',           taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'x_tsh_uomo_fotl_verdebot', label: 'T-Shirt Uomo FOTL Verde Bottiglia', taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'x_tsh_uomo_jhk_ocra',      label: 'T-Shirt Uomo JHK Giallo Ocra',      taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'x_tsh_uomo_fotl_navy',     label: 'T-Shirt Uomo FOTL Navy',            taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'x_tsh_donna_jhk_navy',     label: 'T-Shirt Donna JHK Navy',            taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra', famiglia: 'tshirt', genere: 'donna' },
+  { id: 'x_tsh_uomo_roly_subl',     label: 'T-Shirt Uomo Roly Sublimatica',     taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'x_tsh_donna_roly_subl',    label: 'T-Shirt Donna Roly Sublimatica',    taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra', famiglia: 'tshirt', genere: 'donna' },
+  { id: 'x_crop_jhk_nero',          label: 'Crop Top JHK Nero',                 taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra', famiglia: 'crop', genere: 'donna' },
+  { id: 'x_tsh_uomo_gildan_nero',   label: 'T-Shirt Uomo Gildan Nero',          taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra', famiglia: 'tshirt', genere: 'uomo' },
+  { id: 'x_tsh_donna_gildan_nero',  label: 'T-Shirt Donna Gildan Nero',         taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra', famiglia: 'tshirt', genere: 'donna' },
+  { id: 'x_tsh_bimbo_nero',         label: 'T-Shirt Bimbo Nero',                taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Extra', famiglia: 'tshirt', genere: 'bambino' },
 ];
 const GRUPPI_BLANK = ['Tessile', 'Shopper / Zaini', 'Extra'];
+// Dentro ogni gruppo i capi sono divisi per genere, nell'ordine qui sotto.
+// La fascia compare solo se il gruppo contiene più di un genere: in
+// Shopper / Zaini, tutto unisex, resta una lista piana.
+const GENERI_BLANK = [
+  { id: 'uomo',    label: 'Uomo' },
+  { id: 'donna',   label: 'Donna' },
+  { id: 'bambino', label: 'Bambino' },
+  { id: 'unisex',  label: 'Unisex / Altro' },
+];
+function famigliaBlankClass(catId) {
+  const c = getCatBlank(catId);
+  return 'fam-' + ((c && c.famiglia) || 'altro');
+}
 function getCatBlank(id) { return CATEGORIE_BLANK.find(c => c.id === id); }
 
 // I due menù a tendina del blank (creazione e filtro) sono generati da
@@ -7152,11 +7182,9 @@ function renderStockBlank() {
     return (a.colore || '').localeCompare(b.colore || '', 'it');
   });
 
-  const catLabelClass = { tshirt_uomo:'cat-uomo', tshirt_donna:'cat-donna', tshirt_bambino:'cat-bambino', canotte:'cat-can', shoppers:'cat-shop' };
-
   const cardHtml = (art) => {
     const cat = getCatBlank(art.catId) || { label: art.catId, taglie: false, taglieLista: [] };
-    const lblCls = catLabelClass[art.catId] || 'cat-shop';
+    const lblCls = famigliaBlankClass(art.catId);
     const tot = totaleArticoloBlank(art);
     let cellsHtml;
     if (cat.taglie) {
@@ -7213,11 +7241,27 @@ function renderStockBlank() {
     if (!diGruppo.length) return '';
     const tot = diGruppo.reduce((s, a) => s + totaleArticoloBlank(a), 0);
     const val = diGruppo.reduce((s, a) => s + valoreArticoloBlank(a), 0);
-    return `<div style="display:flex;align-items:baseline;gap:10px;margin:18px 0 10px">
+    const intestazione = `<div style="display:flex;align-items:baseline;gap:10px;margin:22px 0 10px">
         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text2)">${g}</div>
         <div style="flex:1;height:1px;background:var(--border)"></div>
         <div id="blank-gruppo-tot-${g.replace(/[^a-z]/gi,'')}" style="font-size:12px;font-weight:600;color:var(--text3)">${diGruppo.length} ${diGruppo.length === 1 ? 'articolo' : 'articoli'} · ${tot} pz${val > 0 ? ' · ' + fmt(val) : ''}</div>
-      </div>` + diGruppo.map(cardHtml).join('');
+      </div>`;
+
+    // Sotto-fasce per genere, saltate quando il gruppo ne ha uno solo
+    const generiPresenti = GENERI_BLANK.filter(ge =>
+      diGruppo.some(a => ((getCatBlank(a.catId) || {}).genere || 'unisex') === ge.id));
+    if (generiPresenti.length <= 1) return intestazione + diGruppo.map(cardHtml).join('');
+
+    return intestazione + generiPresenti.map(ge => {
+      const righe = diGruppo.filter(a => ((getCatBlank(a.catId) || {}).genere || 'unisex') === ge.id);
+      const pz = righe.reduce((s, a) => s + totaleArticoloBlank(a), 0);
+      const v = righe.reduce((s, a) => s + valoreArticoloBlank(a), 0);
+      return `<div style="display:flex;align-items:center;gap:10px;margin:14px 0 8px">
+          <span class="blank-genere g-${ge.id}">${ge.label}</span>
+          <div style="flex:1;height:1px;background:var(--border)"></div>
+          <div style="font-size:11px;font-weight:600;color:var(--text3)">${pz} pz${v > 0 ? ' · ' + fmt(v) : ''}</div>
+        </div>` + righe.map(cardHtml).join('');
+    }).join('');
   }).join('');
 }
 
