@@ -433,6 +433,14 @@
     </div>
     <button class="btn btn-sm" style="background:#D97706;color:#fff;border-color:#D97706" onclick="ritentaPendingMovimenti()">🔄 Riprova ora</button>
   </div>
+  <div id="sync-banner" style="display:none;background:#EBF0FC;border-bottom:2px solid #1A4FBF;padding:10px 20px;align-items:center;gap:12px;position:sticky;top:0;z-index:198">
+    <span style="font-size:20px">🔄</span>
+    <div style="flex:1">
+      <div style="font-weight:700;font-size:13px;color:#1A4FBF" id="sync-banner-title">Dati modificati su un altro dispositivo</div>
+      <div style="font-size:12px;color:#3B5FA8">Nessuna fretta: aggiorna quando hai finito quello che stai scrivendo.</div>
+    </div>
+    <button class="btn btn-sm" id="sync-banner-btn" style="background:#1A4FBF;color:#fff;border-color:#1A4FBF" onclick="aggiornaDaRemoto()">Aggiorna</button>
+  </div>
   <div class="content">
 
     <!-- DASHBOARD -->
@@ -1605,7 +1613,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '4.0.0'; // aggiornare ad ogni modifica
+const VERSION = '4.1.0'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -1799,7 +1807,7 @@ async function migraSeNecessario() {
     showSyncStatus(`Migrazione ${venditeLocali.length} vendite...`);
     const batch = firestore.batch();
     venditeLocali.forEach(v => {
-      const ref = VEND_COL.doc(String(v.id));
+      const ref = VEND_COL.doc(docKeyRecord(v));
       batch.set(ref, v);
     });
     await batch.commit();
@@ -1819,7 +1827,7 @@ async function migraSeNecessario() {
     for (const chunk of chunks) {
       const batch = firestore.batch();
       chunk.forEach(m => {
-        const ref = MOV_COL.doc(String(m.id));
+        const ref = MOV_COL.doc(docKeyRecord(m));
         batch.set(ref, m);
       });
       await batch.commit();
@@ -1918,6 +1926,7 @@ function avviaListenerAccessoriShopify() {
 function avviaListeners() {
   avviaListenerShopify();
   avviaListenerAccessoriShopify();
+  avviaListenerSync(); // async: si aggancia da sé appena letto lo stato iniziale
   // Listener SOLO sul documento principale (leggero: 1 documento).
   // I listener su vendite/movimenti sono stati rimossi perché rileggevano
   // l'intera collezione ad ogni modifica, consumando enormi quantità di letture
@@ -1934,6 +1943,10 @@ function avviaListeners() {
     const activeSec = document.querySelector('.section.active');
     if (activeSec && activeSec.id === 'sec-bacheca') renderBacheca();
     checkNuovoMessaggioBacheca();
+    // I dati sono arrivati, ma la schermata aperta NON viene ridisegnata da
+    // sola: ridisegnare mentre qualcuno sta scrivendo in una casella gli
+    // cancellerebbe quello che sta battendo. Il banner, che aspetta un clic,
+    // viene alzato dal listener del segnale. L'eccezione resta la Bacheca.
   });
 }
 
@@ -2019,7 +2032,7 @@ async function ripristinaDaBackup(inputEl) {
         const CHUNK = 450;
         for (let i = 0; i < db.vendite.length; i += CHUNK) {
           const batch = firestore.batch();
-          db.vendite.slice(i, i+CHUNK).forEach(v => batch.set(VEND_COL.doc(String(v.id)), v));
+          db.vendite.slice(i, i+CHUNK).forEach(v => batch.set(VEND_COL.doc(docKeyRecord(v)), v));
           await batch.commit();
         }
       }
@@ -2051,6 +2064,8 @@ async function ricaricaDati() {
     const navItem = document.querySelector(`.nav-item[onclick*="'${secId}'"]`);
     showSection(secId, navItem);
   }
+  _modificheRemote = [];
+  mostraBannerSync();
   showToast('✓ Dati aggiornati da Firebase');
 }
 
@@ -2168,7 +2183,149 @@ async function saveDB() {
 }
 
 // Salvataggio parziale — aggiorna solo i campi specificati
-function saveDBFields(fields) {
+// ─────────────────────────────────────────────
+// SINCRONIZZAZIONE FRA DEVICE (v4.1.0)
+// Non ascoltiamo le collezioni di movimenti e vendite: sono quasi 20.000
+// documenti e rileggerle a ogni modifica è ciò che bruciò la quota Firebase.
+// Ascoltiamo invece UN documento-segnale che ogni salvataggio aggiorna: una
+// lettura per modifica. Quando scatta, si scaricano solo i record nuovi
+// (id maggiore dell'ultimo che abbiamo), non tutta la collezione.
+// ─────────────────────────────────────────────
+const SYNC_REF = firestore.collection('gestionale').doc('sync');
+let _unsubscribeSync = null;
+let _modificheRemote = [];   // { chi, device, cosa }
+
+// Chiamata dopo ogni scrittura. È "best effort": se fallisce, l'altro device
+// semplicemente non viene avvisato — nessun dato va perso.
+function segnalaModifica(cosa) {
+  try {
+    SYNC_REF.set({
+      ts: Date.now(),
+      chi: personaCorrente || null,
+      device: deviceCorrente ? deviceCorrente.id : null,
+      sessione: SESSION_ID,
+      cosa: cosa || 'dati',
+    }).catch(() => {});
+  } catch (e) {}
+}
+
+async function avviaListenerSync() {
+  if (_unsubscribeSync) _unsubscribeSync();
+  // Si legge una volta lo stato attuale del segnale e si ricorda il suo
+  // timestamp: tutto ciò che arriva con QUEL timestamp è lo stato già presente
+  // all'avvio, non una modifica appena fatta. Un semplice "ignora il primo
+  // scatto" sbagliava quando il documento non esisteva ancora, perché allora
+  // il primo scatto è davvero la prima modifica di qualcun altro.
+  let tsIniziale = 0;
+  try {
+    const s0 = await SYNC_REF.get();
+    if (s0.exists) tsIniziale = s0.data().ts || 0;
+  } catch (e) {}
+  _unsubscribeSync = SYNC_REF.onSnapshot(snap => {
+    if (!snap.exists) return;
+    const s = snap.data();
+    if ((s.ts || 0) === tsIniziale) return;          // stato di partenza
+    if (s.sessione === SESSION_ID) return;           // le mie modifiche
+    _modificheRemote.push({ chi: s.chi, device: s.device, cosa: s.cosa });
+    if (_modificheRemote.length > 20) _modificheRemote.shift();
+    mostraBannerSync();
+  }, err => console.warn('Listener sync:', err));
+}
+
+function descriviModificheRemote() {
+  if (!_modificheRemote.length) return '';
+  const chi = [...new Set(_modificheRemote.map(m => m.chi).filter(Boolean))];
+  const cose = [...new Set(_modificheRemote.map(m => m.cosa).filter(Boolean))];
+  const dev = _modificheRemote[_modificheRemote.length - 1].device;
+  const icona = (getDevice(dev) || {}).icona || '👤';
+  const nomi = chi.length ? chi.join(' e ') : 'Un altro dispositivo';
+  const oggetto = cose.length === 1 ? cose[0] : 'più sezioni';
+  const quante = _modificheRemote.length > 1 ? ` (${_modificheRemote.length} modifiche)` : '';
+  return `${icona} ${nomi} ha modificato ${oggetto}${quante}`;
+}
+
+function mostraBannerSync() {
+  const b = document.getElementById('sync-banner');
+  if (!b) return;
+  if (!_modificheRemote.length) { b.style.display = 'none'; return; }
+  document.getElementById('sync-banner-title').textContent = descriviModificheRemote();
+  b.style.display = 'flex';
+}
+
+// Scarica SOLO i record più recenti di quelli che abbiamo già e li innesta.
+// Niente rilettura completa: su 19.000 movimenti una correzione costa 1-2 letture.
+async function aggiornaDaRemoto() {
+  const btn = document.getElementById('sync-banner-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Aggiorno...'; }
+  try {
+    // I movimenti che arrivano da Shopify hanno numeri altissimi (900000001+)
+    // e hanno già un listener loro: vanno esclusi dal calcolo, altrimenti il
+    // "massimo che ho" sarebbe sempre 900000009 e non scaricheremmo mai niente.
+    const maxMov = db.movimenti.reduce((a, m) => (m.id < SHOPIFY_ID_BASE ? Math.max(a, m.id || 0) : a), 0);
+    const maxVen = (db.vendite || []).reduce((a, v) => Math.max(a, v.id || 0), 0);
+    const [movSnap, venSnap] = await Promise.all([
+      MOV_COL.where('id', '>', maxMov).where('id', '<', SHOPIFY_ID_BASE).get(),
+      VEND_COL.where('id', '>', maxVen).get(),
+    ]);
+    const vistiMov = new Set(db.movimenti.map(m => m.id + '|' + (m.device || '')));
+    let nMov = 0;
+    movSnap.docs.forEach(d => {
+      const m = d.data();
+      const k = m.id + '|' + (m.device || '');
+      if (vistiMov.has(k)) return;
+      db.movimenti.push(m); vistiMov.add(k); nMov++;
+    });
+    const vistiVen = new Set((db.vendite || []).map(v => v.id + '|' + (v.device || '')));
+    let nVen = 0;
+    venSnap.docs.forEach(d => {
+      const v = d.data();
+      const k = v.id + '|' + (v.device || '');
+      if (vistiVen.has(k)) return;
+      db.vendite.push(v); vistiVen.add(k); nVen++;
+    });
+    db.movimenti.sort((a, b) => (a.id || 0) - (b.id || 0));
+    invalidateStockIndex();
+    invalidateAll();
+    ridisegnaSezioneAttiva();
+    _modificheRemote = [];
+    mostraBannerSync();
+    showToast(`✓ Aggiornato — ${nMov} movimenti, ${nVen} vendite`);
+  } catch (e) {
+    console.error('aggiornaDaRemoto:', e);
+    showToast('Errore aggiornamento — provo con una ricarica completa');
+    await ricaricaDati();
+    _modificheRemote = [];
+    mostraBannerSync();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Aggiorna'; }
+  }
+}
+
+function ridisegnaSezioneAttiva() {
+  const active = document.querySelector('.section.active');
+  if (!active) return;
+  const secId = active.id.replace('sec-', '');
+  const navItem = document.querySelector(`.nav-item[onclick*="'${secId}'"]`);
+  showSection(secId, navItem);
+}
+
+
+// Traduce i campi salvati in qualcosa di leggibile nel banner.
+function etichettaCampi(fields) {
+  const k = Object.keys(fields || {});
+  if (k.some(x => x.startsWith('blank'))) return 'lo stock blank';
+  if (k.some(x => x.startsWith('movimentiAcc') || x === 'accessori')) return 'gli accessori';
+  if (k.includes('loghi')) return 'i loghi';
+  if (k.includes('ordini')) return 'gli ordini';
+  if (k.includes('eventi')) return 'gli eventi';
+  if (k.includes('bacheca')) return 'la Bacheca';
+  if (k.includes('inventarioCheck')) return 'i controlli inventario';
+  if (k.includes('prezziCzk')) return 'i prezzi CZK';
+  return 'i dati';
+}
+
+function saveDBFields(fields, cosa) {
+  segnalaModifica(cosa || etichettaCampi(fields));
   DOC_REF.update(fields).catch(e => {
     if (e.code === 'not-found') {
       saveDB();
@@ -2181,7 +2338,8 @@ function saveDBFields(fields) {
 // Salva singola vendita — non bloccante
 function saveVendita(v) {
   timbraRecord(v);
-  return VEND_COL.doc(String(v.id)).set(v).catch(e => console.error('saveVendita:', e));
+  segnalaModifica('le vendite');
+  return VEND_COL.doc(docKeyRecord(v)).set(v).catch(e => console.error('saveVendita:', e));
 }
 
 // ─────────────────────────────────────────────
@@ -2230,7 +2388,7 @@ async function ritentaPendingMovimenti() {
   showToast(`Tentativo di sincronizzazione di ${list.length} movimento/i...`);
   for (const m of list) {
     try {
-      await MOV_COL.doc(String(m.id)).set(m);
+      await MOV_COL.doc(docKeyRecord(m)).set(m);
       removePendingMovimento(m.id);
     } catch(e) {
       console.error('Ritento fallito per movimento', m.id, e);
@@ -2251,9 +2409,22 @@ window.addEventListener('online', () => {
 
 // Salva singolo movimento. In caso di fallimento (offline, errore rete) il
 // movimento viene accodato per il ripescaggio automatico — non va più perso.
+// Chiave del documento su Firestore. Finché i due device lavoravano in momenti
+// diversi bastava il numero progressivo; lavorando insieme no: entrambi leggono
+// lo stesso nextMovId e, nei secondi prima che si propaghi, possono assegnare lo
+// stesso numero — e chi salva per secondo cancellava il movimento dell'altro.
+// Aggiungendo il device alla chiave le due scritture convivono invece di
+// sovrascriversi. I documenti vecchi restano con la loro chiave e si leggono
+// come prima; le cancellazioni cercano per campo `id`, così li trovano entrambi.
+function docKeyRecord(r) {
+  const d = (r && r.device) || (deviceCorrente && deviceCorrente.id) || 'legacy';
+  return String(r.id) + '_' + d;
+}
+
 function saveMovimento(m) {
   timbraRecord(m);
-  return MOV_COL.doc(String(m.id)).set(m)
+  segnalaModifica('lo stock tessile');
+  return MOV_COL.doc(docKeyRecord(m)).set(m)
     .then(() => { removePendingMovimento(m.id); })
     .catch(e => { console.error('saveMovimento:', e); addPendingMovimento(m); });
 }
@@ -2277,11 +2448,12 @@ function timbraRecord(r) {
 // i movimenti coinvolti vengono accodati per il ripescaggio automatico
 // (il commit è atomico: o va tutto a buon fine o niente in quel chunk).
 async function saveMovimentiBatch(movimenti) {
+  segnalaModifica('lo stock tessile');
   const CHUNK = 450; // sotto il limite di 500 per sicurezza
   for (let i = 0; i < movimenti.length; i += CHUNK) {
     const batch = firestore.batch();
     const slice = movimenti.slice(i, i + CHUNK);
-    slice.forEach(m => batch.set(MOV_COL.doc(String(m.id)), timbraRecord(m)));
+    slice.forEach(m => batch.set(MOV_COL.doc(docKeyRecord(timbraRecord(m))), m));
     try {
       await batch.commit();
       slice.forEach(m => removePendingMovimento(m.id));
@@ -2294,13 +2466,21 @@ async function saveMovimentiBatch(movimenti) {
 }
 
 // Elimina vendita
-function deleteVendita(id) {
-  return VEND_COL.doc(String(id)).delete().catch(e => console.error('deleteVendita:', e));
+async function deleteVendita(id) {
+  try {
+    const snap = await VEND_COL.where('id', '==', id).get();
+    if (snap.empty) { await VEND_COL.doc(String(id)).delete(); return; }
+    await Promise.all(snap.docs.map(d => d.ref.delete()));
+  } catch (e) { console.error('deleteVendita:', e); }
 }
 
 // Elimina movimento
-function deleteMovimento(id) {
-  return MOV_COL.doc(String(id)).delete().catch(e => console.error('deleteMovimento:', e));
+async function deleteMovimento(id) {
+  try {
+    const snap = await MOV_COL.where('id', '==', id).get();
+    if (snap.empty) { await MOV_COL.doc(String(id)).delete(); return; }
+    await Promise.all(snap.docs.map(d => d.ref.delete()));
+  } catch (e) { console.error('deleteMovimento:', e); }
 }
 
 function updateFooter() {
