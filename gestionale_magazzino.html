@@ -344,6 +344,11 @@
     <div onclick="mostraLoginModal()" id="ruolo-badge" style="padding:8px 12px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--border);margin-bottom:4px;cursor:pointer;background:var(--accent-light);border-radius:var(--radius)">
       <span id="ruolo-label" style="font-size:12px;font-weight:600;color:var(--accent)">👤 Tocca per accedere</span>
     </div>
+    <div onclick="apriIdentita(true)" id="identita-badge" title="Chi sta usando questo dispositivo"
+         style="padding:7px 12px;display:flex;flex-direction:column;align-items:center;border-bottom:1px solid var(--border);margin-bottom:6px;cursor:pointer;background:var(--surface2);border-radius:var(--radius)">
+      <span id="identita-label" style="font-size:12px;font-weight:600;color:var(--text)">👤 Chi sei?</span>
+      <span id="identita-sub" style="font-size:10px;color:var(--text3)">tocca per impostare</span>
+    </div>
     <div class="nav-section">Panoramica</div>
     <div class="nav-item active" onclick="showSection('dashboard',this)">
       <span class="nav-icon">◈</span> Dashboard
@@ -781,7 +786,7 @@
       <div class="card">
         <div class="card-title">Storico movimenti accessori</div>
         <div class="table-wrap">
-          <table><thead><tr><th>Data</th><th>Categoria</th><th>Tipo</th><th>Qtà</th><th>Magazzino</th><th>Note</th></tr></thead>
+          <table><thead><tr><th>Data</th><th>Categoria</th><th>Tipo</th><th>Qtà</th><th>Magazzino</th><th>Note</th><th>Chi</th></tr></thead>
           <tbody id="tab-mov-accessori"></tbody>
         </table></div>
       </div>
@@ -1271,6 +1276,7 @@
             <select id="bac-autore">
               <option value="Matteo">Matteo</option>
               <option value="Adriano">Adriano</option>
+              <option value="Carlotta">Carlotta</option>
             </select>
           </div>
         </div>
@@ -1335,6 +1341,14 @@
       <button class="btn" onclick="closeModal('modal-edit-evento')">Annulla</button>
       <button class="btn btn-primary" onclick="salvaEvento()">Salva modifiche</button>
     </div>
+  </div>
+</div>
+
+<!-- MODAL identità: quale dispositivo, quale persona -->
+<div class="modal-backdrop" id="modal-identita" style="z-index:9998">
+  <div class="modal" style="width:440px">
+    <div class="modal-title">Chi sta usando questo dispositivo?</div>
+    <div id="modal-identita-body"></div>
   </div>
 </div>
 
@@ -1591,7 +1605,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '3.9.0'; // aggiornare ad ogni modifica
+const VERSION = '4.0.0'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -2166,6 +2180,7 @@ function saveDBFields(fields) {
 
 // Salva singola vendita — non bloccante
 function saveVendita(v) {
+  timbraRecord(v);
   return VEND_COL.doc(String(v.id)).set(v).catch(e => console.error('saveVendita:', e));
 }
 
@@ -2237,9 +2252,23 @@ window.addEventListener('online', () => {
 // Salva singolo movimento. In caso di fallimento (offline, errore rete) il
 // movimento viene accodato per il ripescaggio automatico — non va più perso.
 function saveMovimento(m) {
+  timbraRecord(m);
   return MOV_COL.doc(String(m.id)).set(m)
     .then(() => { removePendingMovimento(m.id); })
     .catch(e => { console.error('saveMovimento:', e); addPendingMovimento(m); });
+}
+
+// Firma chi e da dove, su ogni record che esce da qui. Si applica in fondo,
+// dentro il salvataggio, così nessun percorso di creazione può dimenticarla.
+// Non sovrascrive un timbro già presente (es. movimenti arrivati da Shopify).
+function timbraRecord(r) {
+  if (!r || typeof r !== 'object') return r;
+  if (r.chi === undefined || r.chi === null) {
+    const t = timbro();
+    r.chi = t.chi;
+    r.device = t.device;
+  }
+  return r;
 }
 
 // Salva molti movimenti in batch (max 500 per batch, limite Firestore).
@@ -2252,7 +2281,7 @@ async function saveMovimentiBatch(movimenti) {
   for (let i = 0; i < movimenti.length; i += CHUNK) {
     const batch = firestore.batch();
     const slice = movimenti.slice(i, i + CHUNK);
-    slice.forEach(m => batch.set(MOV_COL.doc(String(m.id)), m));
+    slice.forEach(m => batch.set(MOV_COL.doc(String(m.id)), timbraRecord(m)));
     try {
       await batch.commit();
       slice.forEach(m => removePendingMovimento(m.id));
@@ -5214,8 +5243,8 @@ async function trasferimentoTotale() {
   accItems.forEach(it => {
     if (!db.movimentiAcc) db.movimentiAcc = [];
     if (!db.nextMovAccId) db.nextMovAccId = 1;
-    db.movimentiAcc.push({ id: db.nextMovAccId++, catId: it.catId, mag: da, magazzino: da, qty: it.qty, tipo: 'scarico', data, note });
-    db.movimentiAcc.push({ id: db.nextMovAccId++, catId: it.catId, mag: a, magazzino: a, qty: it.qty, tipo: 'carico', data, note });
+    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.catId, mag: da, magazzino: da, qty: it.qty, tipo: 'scarico', data, note }));
+    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.catId, mag: a, magazzino: a, qty: it.qty, tipo: 'carico', data, note }));
   });
 
   invalidateStockIndex();
@@ -5294,8 +5323,8 @@ async function rientroRapido(destinazione) {
   accItems.forEach(it => {
     if (!db.movimentiAcc) db.movimentiAcc = [];
     if (!db.nextMovAccId) db.nextMovAccId = 1;
-    db.movimentiAcc.push({ id: db.nextMovAccId++, catId: it.catId, mag: 'tour', magazzino: 'tour', qty: it.qty, tipo: 'scarico', data, note });
-    db.movimentiAcc.push({ id: db.nextMovAccId++, catId: it.catId, mag: destinazione, magazzino: destinazione, qty: it.qty, tipo: 'carico', data, note });
+    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.catId, mag: 'tour', magazzino: 'tour', qty: it.qty, tipo: 'scarico', data, note }));
+    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.catId, mag: destinazione, magazzino: destinazione, qty: it.qty, tipo: 'carico', data, note }));
   });
 
   invalidateStockIndex();
@@ -6711,7 +6740,7 @@ async function concludiVendita() {
     if (it.isAccessorio) {
       if (!db.movimentiAcc) db.movimentiAcc = [];
       if (!db.nextMovAccId) db.nextMovAccId = 1;
-      db.movimentiAcc.push({ id: db.nextMovAccId++, catId: it.accCatId, mag: ev.magazzino, magazzino: ev.magazzino, qty: it.qty||1, tipo: 'scarico', data: now.toISOString().split('T')[0], note: 'Vendita' });
+      db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.accCatId, mag: ev.magazzino, magazzino: ev.magazzino, qty: it.qty||1, tipo: 'scarico', data: now.toISOString().split('T')[0], note: 'Vendita' }));
     } else {
       const mov = { id: db.nextMovId++, logoId: it.logoId, catId: it.catId, taglia: it.taglia, qty: it.qty||1, tipo: 'scarico', magazzino: ev.magazzino, vendita: true, data: now.toISOString().split('T')[0] };
       db.movimenti.push(mov);
@@ -6836,7 +6865,14 @@ function renderVendite() {
       const mpDetail = mp === 'misto' && (v.pagContanti||v.pagPos) ?
         `<div style="font-size:10px;color:var(--text3);margin-top:2px">€${(v.pagContanti||0).toFixed(2)} cont. / €${(v.pagPos||0).toFixed(2)} POS</div>` : '';
       const noteHtml = v.note ? `<div style="font-size:11px;color:var(--text3);margin-top:3px;font-style:italic">📝 ${v.note}</div>` : '';
-      const vLabel = !v.venditore ? '—' : v.venditore === 'matteo.lassandro@gmail.com' ? '👑 Admin' : v.venditore === 'collaboratore1@gothicat.net' ? '👤 Collab. 1' : v.venditore === 'collaboratore2@gothicat.net' ? '👤 Collab. 2' : v.venditore;
+      // Dalla v4.0.0 la vendita porta il nome della persona e il device:
+      // preferiamo quello, e teniamo l'email del login per lo storico.
+      const dev = v.device ? (getDevice(v.device) || {}) : {};
+      const vLabel = v.chi
+        ? `${dev.icona || '👤'} ${v.chi}` + (dev.label ? `<div style="font-size:10px;color:var(--text3)">${dev.label}</div>` : '')
+        : (!v.venditore ? '—' : v.venditore === 'matteo.lassandro@gmail.com' ? '👑 Admin'
+          : v.venditore === 'collaboratore1@gothicat.net' ? '👤 Collab. 1'
+          : v.venditore === 'collaboratore2@gothicat.net' ? '👤 Collab. 2' : v.venditore);
       return `<tr>
         <td class="mono" style="font-size:12px;white-space:nowrap">${dataOraFmt}</td>
         <td style="font-weight:500">${ev ? ev.nome : '-'}</td>
@@ -7648,7 +7684,7 @@ async function confermaConversioneTeliMare() {
 
   if (!db.movimentiAcc) db.movimentiAcc = [];
   if (!db.nextMovAccId) db.nextMovAccId = 1;
-  db.movimentiAcc.push({ id: db.nextMovAccId++, catId: 'telimare', mag, magazzino: mag, qty, tipo: 'scarico', data, note });
+  db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: 'telimare', mag, magazzino: mag, qty, tipo: 'scarico', data, note }));
 
   const m = {
     id: db.nextMovId++,
@@ -7778,7 +7814,7 @@ async function registraMovAccessori() {
   if (tipo === 'scarico' && getAccStock(catId, mag) < qty) { showToast('Stock insufficiente', 'red'); return; }
   if (!db.movimentiAcc) db.movimentiAcc = [];
   if (!db.nextMovAccId) db.nextMovAccId = 1;
-  db.movimentiAcc.push({ id: db.nextMovAccId++, catId, mag, magazzino: mag, qty, tipo, data: today(), note: '' });
+  db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId, mag, magazzino: mag, qty, tipo, data: today(), note: '' }));
   await saveDBFields({ movimentiAcc: db.movimentiAcc, nextMovAccId: db.nextMovAccId });
   document.getElementById('acc-qty').value = '';
   aggiornaCellaStockAccessori(catId);
@@ -7801,7 +7837,7 @@ function rettificaAccStock(catId, mag, el) {
     const delta = nuovo - attuale;
     if (!db.movimentiAcc) db.movimentiAcc = [];
     if (!db.nextMovAccId) db.nextMovAccId = 1;
-    db.movimentiAcc.push({ id: db.nextMovAccId++, catId, mag, magazzino: mag, qty: Math.abs(delta), tipo: delta > 0 ? 'carico' : 'scarico', data: today(), note: 'Rettifica manuale' });
+    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId, mag, magazzino: mag, qty: Math.abs(delta), tipo: delta > 0 ? 'carico' : 'scarico', data: today(), note: 'Rettifica manuale' }));
     aggiornaCellaStockAccessori(catId);
     renderAccTour();
     showToast(`Stock aggiornato: ${attuale} → ${nuovo}`);
@@ -7823,7 +7859,8 @@ function renderMovAccessori() {
       <td class="mono" style="font-weight:500;color:${m.tipo==='carico'?'var(--green)':'var(--red)'}">${m.tipo==='carico'?'+':'-'}${m.qty}</td>
       <td><span class="mag-badge mag-${m.magazzino}">${m.magazzino.charAt(0).toUpperCase()+m.magazzino.slice(1)}</span></td>
       <td style="color:var(--text3)">${m.note||'-'}</td>
-    </tr>`).join('') : '<tr><td colspan="6" class="empty">Nessun movimento</td></tr>';
+      <td style="font-size:11px;color:var(--text3)">${m.chi ? ((getDevice(m.device)||{}).icona||'👤') + ' ' + m.chi : '-'}</td>
+    </tr>`).join('') : '<tr><td colspan="7" class="empty">Nessun movimento</td></tr>';
 }
 
 // ─────────────────────────────────────────────
@@ -8027,6 +8064,143 @@ function mostraLoginCollaboratore() {
   setTimeout(() => document.getElementById('login-collab-email').focus(), 100);
 }
 
+// ─────────────────────────────────────────────
+// IDENTITÀ: QUALE DISPOSITIVO, QUALE PERSONA (v4.0.0)
+// Il login resta uno solo (Amministratore condiviso): questo non è un
+// controllo di accesso, serve a sapere CHI ha fatto COSA e DA DOVE.
+// Il tablet cambia persona a seconda dell'evento, quindi è marcato
+// `condiviso` e richiede conferma quando si riapre dopo molte ore.
+// ─────────────────────────────────────────────
+const PERSONE = ['Matteo', 'Adriano', 'Carlotta'];
+const DEVICE_NOTI = [
+  { id: 'mac-matteo',   label: 'Mac Matteo',             icona: '💻', persona: 'Matteo' },
+  { id: 'pc-carlotta',  label: 'PC Carlotta',            icona: '🖥️', persona: 'Carlotta' },
+  { id: 'mac-adriano',  label: 'Mac Adriano',            icona: '💻', persona: 'Adriano' },
+  { id: 'pc-adriano',   label: 'PC Adriano',             icona: '🖥️', persona: 'Adriano' },
+  { id: 'tablet',       label: 'Tablet Adriano/Matteo',  icona: '📱', condiviso: true },
+];
+// Ogni scheda aperta ha la sua sessione: serve a distinguere "l'ho fatto io
+// qui" da "l'ho fatto io sull'altro device", che per le notifiche è diverso.
+const SESSION_ID = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const ORE_RICONFERMA = 6; // dopo tanto, un device condiviso richiede conferma
+
+let deviceCorrente = null;   // { id, label, icona, condiviso }
+let personaCorrente = null;  // 'Matteo' | 'Adriano' | 'Carlotta'
+
+function getDevice(id) { return DEVICE_NOTI.find(d => d.id === id) || null; }
+
+function caricaIdentita() {
+  try {
+    deviceCorrente = getDevice(localStorage.getItem('gothicat_device'));
+    personaCorrente = localStorage.getItem('gothicat_persona');
+    if (personaCorrente && !PERSONE.includes(personaCorrente)) personaCorrente = null;
+  } catch (e) { deviceCorrente = null; personaCorrente = null; }
+}
+
+function salvaIdentita() {
+  try {
+    if (deviceCorrente) localStorage.setItem('gothicat_device', deviceCorrente.id);
+    if (personaCorrente) {
+      localStorage.setItem('gothicat_persona', personaCorrente);
+      localStorage.setItem('gothicat_persona_ts', String(Date.now()));
+      localStorage.setItem('gothicat_persona_giorno', today());
+    }
+  } catch (e) {}
+}
+
+// Un device condiviso va riconfermato se è cambiato giorno o se sono passate
+// più di ORE_RICONFERMA: a un evento il tablet può aver cambiato mano.
+function serveRiconferma() {
+  if (!deviceCorrente || !personaCorrente) return true;
+  if (!deviceCorrente.condiviso) return false;
+  try {
+    const ts = parseInt(localStorage.getItem('gothicat_persona_ts') || '0');
+    const giorno = localStorage.getItem('gothicat_persona_giorno') || '';
+    if (giorno !== today()) return true;
+    return (Date.now() - ts) > ORE_RICONFERMA * 3600 * 1000;
+  } catch (e) { return true; }
+}
+
+function etichettaIdentita() {
+  if (!deviceCorrente || !personaCorrente) return '👤 Chi sei?';
+  return `${deviceCorrente.icona} ${personaCorrente}`;
+}
+
+function aggiornaBadgeIdentita() {
+  const el = document.getElementById('identita-label');
+  if (!el) return;
+  el.textContent = etichettaIdentita();
+  const sub = document.getElementById('identita-sub');
+  if (sub) sub.textContent = deviceCorrente ? deviceCorrente.label : 'tocca per impostare';
+}
+
+// Timbro applicato a ogni record creato da qui.
+function timbro() {
+  return { chi: personaCorrente || null, device: deviceCorrente ? deviceCorrente.id : null, sessione: SESSION_ID };
+}
+
+function mostraSceltaDevice(soloPersona) {
+  const el = document.getElementById('modal-identita-body');
+  if (!el) return;
+  if (!soloPersona) {
+    el.innerHTML = `<p style="font-size:13px;color:var(--text2);margin:0 0 14px">Su quale dispositivo stai lavorando? Te lo chiedo una volta sola: da qui in poi il gestionale sa chi scrive cosa, e tu continui ad accedere come sempre.</p>`
+      + DEVICE_NOTI.map(d => `<button class="btn" style="width:100%;justify-content:flex-start;text-align:left;margin-bottom:8px;padding:12px 14px"
+            onclick="scegliDevice('${d.id}')">${d.icona} &nbsp;<strong>${d.label}</strong>${d.condiviso ? ' <span style="color:var(--text3);font-weight:400">— chiede ogni volta chi lo usa</span>' : ''}</button>`).join('');
+    return;
+  }
+  el.innerHTML = `<p style="font-size:13px;color:var(--text2);margin:0 0 14px">${deviceCorrente.icona} <strong>${deviceCorrente.label}</strong> — chi lo sta usando adesso?</p>`
+    + PERSONE.map(p => `<button class="btn ${p === personaCorrente ? 'btn-primary' : ''}" style="width:100%;justify-content:flex-start;text-align:left;margin-bottom:8px;padding:12px 14px"
+          onclick="scegliPersona('${p}')">👤 &nbsp;<strong>${p}</strong></button>`).join('')
+    + `<button class="btn btn-sm" style="margin-top:6px;color:var(--text3)" onclick="mostraSceltaDevice(false)">← non è questo il dispositivo</button>`;
+}
+
+function scegliDevice(id) {
+  deviceCorrente = getDevice(id);
+  if (!deviceCorrente) return;
+  if (!deviceCorrente.condiviso) {
+    personaCorrente = deviceCorrente.persona;
+    salvaIdentita();
+    chiudiIdentita();
+    return;
+  }
+  salvaIdentita();
+  mostraSceltaDevice(true);
+}
+
+function scegliPersona(p) {
+  if (!PERSONE.includes(p)) return;
+  personaCorrente = p;
+  salvaIdentita();
+  chiudiIdentita();
+}
+
+function chiudiIdentita() {
+  const m = document.getElementById('modal-identita');
+  if (m) m.classList.remove('open');
+  aggiornaBadgeIdentita();
+  // La Bacheca non chiede più chi scrive: lo sa.
+  const autoreEl = document.getElementById('bac-autore');
+  if (autoreEl && personaCorrente && [...autoreEl.options].some(o => o.value === personaCorrente)) {
+    autoreEl.value = personaCorrente;
+  }
+  showToast(`Ciao ${personaCorrente} — ${deviceCorrente.label}`);
+}
+
+function apriIdentita(forzaDevice) {
+  const m = document.getElementById('modal-identita');
+  if (!m) return;
+  mostraSceltaDevice(!forzaDevice && !!deviceCorrente && deviceCorrente.condiviso);
+  if (!deviceCorrente || forzaDevice) mostraSceltaDevice(false);
+  m.classList.add('open');
+}
+
+// Chiamata all'avvio, dopo il login.
+function avviaIdentita() {
+  caricaIdentita();
+  aggiornaBadgeIdentita();
+  if (serveRiconferma()) apriIdentita(!deviceCorrente);
+}
+
 function completaAccesso(email, adminMode) {
   currentUser = email;
   isAdmin = adminMode;
@@ -8047,6 +8221,7 @@ function completaAccesso(email, adminMode) {
     document.querySelectorAll('.nav-admin-only').forEach(el => el.style.display = 'none');
   }
   avviaListeners();
+  avviaIdentita();
   initConnMonitor();
   updatePendingBanner();
   updatePendingMovBanner();
@@ -8883,8 +9058,7 @@ function renderBacheca() {
     const rispostaForm = bachecaReplyOpen === n.id ? `
       <div style="margin-top:8px">
         <select id="risp-autore-${n.id}" style="font-size:11px;padding:3px 6px;margin-bottom:5px;width:100%">
-          <option value="Matteo">Matteo</option>
-          <option value="Adriano">Adriano</option>
+          ${PERSONE.map(p => `<option value="${p}"${p === personaCorrente ? ' selected' : ''}>${p}</option>`).join('')}
         </select>
         <textarea id="risp-testo-${n.id}" rows="2" placeholder="Scrivi una risposta..." style="width:100%;font-size:12px;padding:6px;border-radius:6px;border:1px solid rgba(0,0,0,0.15);resize:vertical;font-family:inherit"></textarea>
         <div style="display:flex;gap:6px;margin-top:5px;justify-content:flex-end">
