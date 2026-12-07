@@ -1613,7 +1613,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '4.1.0'; // aggiornare ad ogni modifica
+const VERSION = '4.2.0'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -1699,6 +1699,17 @@ function famigliaBlankClass(catId) {
   const c = getCatBlank(catId);
   return 'fam-' + ((c && c.famiglia) || 'altro');
 }
+
+// I quattro blank che si usano quasi sempre: vanno in cima, in quest'ordine,
+// e non compaiono una seconda volta nel loro gruppo. Per cambiarli basta
+// riscrivere questa lista.
+const PREFERITI_BLANK = [
+  'tshirt_uomo',             // T-Shirt Uomo (le JHK nere)
+  'tshirt_donna',            // T-Shirt Donna (le JHK nere)
+  'tshirt_uomo_bianco',      // T-Shirt Uomo Bianco
+  'x_tsh_uomo_gildan_nero',  // T-Shirt Uomo Gildan Nero
+];
+function eUnPreferito(catId) { return PREFERITI_BLANK.includes(catId); }
 function getCatBlank(id) { return CATEGORIE_BLANK.find(c => c.id === id); }
 
 // I due menù a tendina del blank (creazione e filtro) sono generati da
@@ -7295,10 +7306,21 @@ function aggiornaPrezzoBlank(artId, val) {
 // Ricalcola le intestazioni di gruppo senza ridisegnare le schede, così non si
 // perde il campo che si sta compilando.
 function aggiornaTotaliGruppiBlank() {
+  // I preferiti hanno la loro fascia e non contano nel gruppo d'origine:
+  // i totali vanno calcolati con la stessa regola del disegno, o le
+  // intestazioni direbbero numeri diversi da quelli che si vedono.
+  const pref = db.blankArticoli.filter(a => eUnPreferito(a.catId));
+  const elPref = document.getElementById('blank-gruppo-tot-preferiti');
+  if (elPref) {
+    const pz = pref.reduce((s, a) => s + totaleArticoloBlank(a), 0);
+    const val = pref.reduce((s, a) => s + valoreArticoloBlank(a), 0);
+    elPref.textContent = `${pref.length} ${pref.length === 1 ? 'articolo' : 'articoli'} · ${pz} pz` + (val > 0 ? ` · ${fmt(val)}` : '');
+  }
   GRUPPI_BLANK.forEach(g => {
     const el = document.getElementById('blank-gruppo-tot-' + g.replace(/[^a-z]/gi, ''));
     if (!el) return;
-    const righe = db.blankArticoli.filter(a => ((getCatBlank(a.catId) || {}).gruppo || 'Tessile') === g);
+    const righe = db.blankArticoli.filter(a => !eUnPreferito(a.catId)
+      && ((getCatBlank(a.catId) || {}).gruppo || 'Tessile') === g);
     const pz = righe.reduce((s, a) => s + totaleArticoloBlank(a), 0);
     const val = righe.reduce((s, a) => s + valoreArticoloBlank(a), 0);
     el.textContent = `${righe.length} ${righe.length === 1 ? 'articolo' : 'articoli'} · ${pz} pz` + (val > 0 ? ` · ${fmt(val)}` : '');
@@ -7452,8 +7474,23 @@ function renderStockBlank() {
   // Le schede escono raggruppate per Tessile / Shopper-Zaini / Extra, con
   // l'intestazione del gruppo e il totale pezzi: un gruppo senza articoli
   // non compare.
-  grid.innerHTML = GRUPPI_BLANK.map(g => {
-    const diGruppo = articoli.filter(a => ((getCatBlank(a.catId) || {}).gruppo || 'Tessile') === g);
+  // ── I più usati, in cima e nell'ordine deciso a mano ──
+  const preferiti = [];
+  PREFERITI_BLANK.forEach(id => articoli.filter(a => a.catId === id).forEach(a => preferiti.push(a)));
+  let html = '';
+  if (preferiti.length) {
+    const pz = preferiti.reduce((s2, a) => s2 + totaleArticoloBlank(a), 0);
+    const vl = preferiti.reduce((s2, a) => s2 + valoreArticoloBlank(a), 0);
+    html += `<div style="display:flex;align-items:baseline;gap:10px;margin:4px 0 10px">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--amber)">⭐ Più usati</div>
+        <div style="flex:1;height:1px;background:var(--border)"></div>
+        <div id="blank-gruppo-tot-preferiti" style="font-size:12px;font-weight:600;color:var(--text3)">${preferiti.length} ${preferiti.length === 1 ? 'articolo' : 'articoli'} · ${pz} pz${vl > 0 ? ' · ' + fmt(vl) : ''}</div>
+      </div>` + preferiti.map(cardHtml).join('');
+  }
+
+  html += GRUPPI_BLANK.map(g => {
+    const diGruppo = articoli.filter(a => !eUnPreferito(a.catId)
+      && ((getCatBlank(a.catId) || {}).gruppo || 'Tessile') === g);
     if (!diGruppo.length) return '';
     const tot = diGruppo.reduce((s, a) => s + totaleArticoloBlank(a), 0);
     const val = diGruppo.reduce((s, a) => s + valoreArticoloBlank(a), 0);
@@ -7479,6 +7516,8 @@ function renderStockBlank() {
         </div>` + righe.map(cardHtml).join('');
     }).join('');
   }).join('');
+
+  grid.innerHTML = html;
 }
 
 // ── STOCK BLANK TOPPE (solo quantità, nessun brand/colore) ──
