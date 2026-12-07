@@ -609,8 +609,8 @@
     <div class="section" id="sec-stock">
       <div class="grid4" style="margin-bottom:16px" id="stock-metrics"></div>
       <div class="tab-bar" id="stock-tab-bar">
-        <button class="tab-btn active" id="tab-avigliana" onclick="switchStockTab('avigliana')">📦 Avigliana</button>
-        <button class="tab-btn" id="tab-napoli" onclick="switchStockTab('napoli')">📦 Napoli</button>
+        <button class="tab-btn active" id="tab-napoli" onclick="switchStockTab('napoli')">📦 Napoli</button>
+        <button class="tab-btn" id="tab-avigliana" onclick="switchStockTab('avigliana')">📦 Avigliana</button>
         <button class="tab-btn" id="tab-tour" onclick="switchStockTab('tour')">🎒 Adriano On Tour</button>
         <button class="tab-btn" id="tab-totale" onclick="switchStockTab('totale')">∑ Totale</button>
       </div>
@@ -704,6 +704,13 @@
           <span style="font-size:11px;color:var(--text3)">Il trasferimento del 21/08 aveva lasciato indietro 13 varianti (6 loghi) caricate su Tour poco prima</span>
         </div>
         <div id="pulizia-tour-residuo-content"></div>
+        <div class="sep"></div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div style="font-size:13px;color:var(--text2)">Chiusura stock Tour:</div>
+          <button class="btn btn-sm" style="border-color:var(--red);color:var(--red)" onclick="apriAzzeraTour()">🧹 Azzera Adriano On Tour (reso cliente FI)</button>
+          <span style="font-size:11px;color:var(--text3)">Scarica tutto il tessile rimasto su Tour: sono i pezzi del reso inseriti a mano il 10/09, già ricontati nell'inventario Napoli del 02/12</span>
+        </div>
+        <div id="azzera-tour-content"></div>
       </div>
     </div>
 
@@ -913,31 +920,26 @@
         <p style="font-size:12px;color:var(--text3);margin-bottom:10px">Crea una nuova riga di stock blank (es. quando fai l'inventario fisico). Magazzino: Napoli.</p>
         <div class="form-row cols4">
           <div class="form-group"><label>Categoria *</label>
-            <select id="sb-cat">
-              <option value="">-- seleziona --</option>
-              <option value="tshirt_uomo">T-Shirt Uomo</option>
-              <option value="tshirt_donna">T-Shirt Donna</option>
-              <option value="tshirt_bambino">T-Shirt Bambino</option>
-              <option value="canotte">Canotte Unisex</option>
-              <option value="shoppers">Shopper</option>
-            </select>
+            <select id="sb-cat"><option value="">-- seleziona --</option></select>
           </div>
-          <div class="form-group"><label>Brand *</label><input id="sb-brand" placeholder="es. Gildan"></div>
-          <div class="form-group"><label>Colore *</label><input id="sb-colore" placeholder="es. Nero"></div>
+          <div class="form-group"><label>Brand</label><input id="sb-brand" placeholder="facoltativo"></div>
+          <div class="form-group"><label>Colore</label><input id="sb-colore" placeholder="facoltativo"></div>
           <div class="form-group" style="align-self:flex-end"><button class="btn btn-primary" onclick="aggiungiArticoloBlank()">+ Crea articolo</button></div>
         </div>
+        <p style="font-size:12px;color:var(--text3);margin:10px 0 0">Brand e colore servono solo dove non stanno già nel nome della categoria (es. le T-Shirt Uomo generiche). Per le categorie nuove lasciali vuoti.</p>
+        <div class="sep"></div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <button class="btn btn-sm" onclick="creaRigheBlankMancanti()">⊞ Crea le righe per le categorie ancora vuote</button>
+          <span style="font-size:11px;color:var(--text3)">Apre una riga a 0 pz per ogni categoria che non ne ha nessuna, così fai l'inventario scrivendo solo le quantità</span>
+        </div>
+        <div id="blank-righe-mancanti-esito"></div>
       </div>
       <div class="card">
         <div class="card-title">Stock Blank Tessile — Napoli</div>
         <div class="flex-row" style="margin-bottom:12px;gap:8px">
           <input id="filter-blank-search" placeholder="🔍 Cerca per brand o colore..." oninput="renderStockBlank()" style="max-width:260px">
-          <select id="filter-blank-cat" onchange="renderStockBlank()" style="max-width:180px">
+          <select id="filter-blank-cat" onchange="renderStockBlank()" style="max-width:220px">
             <option value="">Tutte le categorie</option>
-            <option value="tshirt_uomo">T-Shirt Uomo</option>
-            <option value="tshirt_donna">T-Shirt Donna</option>
-            <option value="tshirt_bambino">T-Shirt Bambino</option>
-            <option value="canotte">Canotte Unisex</option>
-            <option value="shoppers">Shopper</option>
           </select>
         </div>
         <div id="stock-blank-grid"></div>
@@ -1572,7 +1574,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '3.4.0'; // aggiornare ad ogni modifica
+const VERSION = '3.6.0'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -1593,14 +1595,75 @@ const TAGLIE_BLANK_UOMO = ['S','M','L','XL','2XL','3XL','4XL','5XL'];
 const TAGLIE_BLANK_DONNA = ['S','M','L','XL','2XL'];
 const TAGLIE_BLANK_BAMBINO = ['0A','1A','2A','3-4A','5-6A','7-8A'];
 const TAGLIE_BLANK_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
+// Categorie del blank. Il campo `gruppo` serve solo a raggrupparle a schermo
+// e nei menù a tendina. Le prime cinque sono quelle storiche: NON vanno
+// rinominate né tolte, perché gli articoli già inseriti puntano al loro id.
+// Dalla v3.6.0 le altre sono "piatte": capo, colore ed eventuale marca stanno
+// già nel nome della categoria. (I menù sono generati da questo elenco:
+// aggiungendo una riga qui compare ovunque da sola.)
 const CATEGORIE_BLANK = [
-  { id: 'tshirt_uomo',    label: 'T-Shirt Uomo',    taglie: true,  taglieLista: TAGLIE_BLANK_UOMO },
-  { id: 'tshirt_donna',   label: 'T-Shirt Donna',   taglie: true,  taglieLista: TAGLIE_BLANK_DONNA },
-  { id: 'tshirt_bambino', label: 'T-Shirt Bambino', taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO },
-  { id: 'canotte',        label: 'Canotte Unisex',  taglie: true,  taglieLista: TAGLIE_BLANK_CANOTTE },
-  { id: 'shoppers',       label: 'Shopper',          taglie: false, taglieLista: [] },
+  { id: 'tshirt_uomo',    label: 'T-Shirt Uomo',    taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
+  { id: 'tshirt_donna',   label: 'T-Shirt Donna',   taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
+  { id: 'tshirt_bambino', label: 'T-Shirt Bambino', taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Tessile' },
+  { id: 'canotte',        label: 'Canotte Unisex',  taglie: true,  taglieLista: TAGLIE_BLANK_CANOTTE, gruppo: 'Tessile' },
+  { id: 'shoppers',       label: 'Shopper',         taglie: false, taglieLista: [],                   gruppo: 'Tessile' },
+
+  // ── Tessile (aggiunte 07/12/2026) ──
+  { id: 'zip_hoodies_nero',      label: 'Zip Hoodies Nero',        taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
+  { id: 'jumper_nero',           label: 'Jumper Nero',             taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
+  { id: 'long_uomo_nero',        label: 'Long Sleeves Uomo Nero',  taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
+  { id: 'long_uomo_bianco',      label: 'Long Sleeves Uomo Bianco',taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
+  { id: 'tshirt_uomo_bianco',    label: 'T-Shirt Uomo Bianco',     taglie: true, taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Tessile' },
+  { id: 'tank_uomo_nere',        label: 'Tank Uomo Nere',          taglie: true, taglieLista: TAGLIE_BLANK_CANOTTE, gruppo: 'Tessile' },
+  { id: 'long_donna_nero',       label: 'Long Sleeves Donna Nero', taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
+  { id: 'long_donna_bianco',     label: 'Long Sleeves Donna Bianco',taglie:true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
+  { id: 'tank_donna_nere',       label: 'Tank Donna Nere',         taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
+  { id: 'tank_donna_bianche',    label: 'Tank Donna Bianche',      taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
+  { id: 'tshirt_donna_bianco',   label: 'T-Shirt Donna Bianco',    taglie: true, taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Tessile' },
+
+  // ── Shopper / Zaini — senza taglie, solo quantità ──
+  { id: 'zaini_nero',       label: 'Zaini Nero',       taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
+  { id: 'zaini_grigio',     label: 'Zaini Grigio',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
+  { id: 'shopper_bianco',   label: 'Shopper Bianco',   taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
+  { id: 'shopper_natural',  label: 'Shopper Natural',  taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
+  { id: 'shopper_lilla',    label: 'Shopper Lilla',    taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
+  { id: 'shopper_rosa',     label: 'Shopper Rosa',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
+  { id: 'shopper_nero',     label: 'Shopper Nero',     taglie: false, taglieLista: [], gruppo: 'Shopper / Zaini' },
+
+  // ── Extra — qui la marca fa parte del nome ──
+  { id: 'x_tsh_uomo_fotl_bianco',   label: 'T-Shirt Uomo FOTL Bianco',          taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
+  { id: 'x_tsh_donna_stedman_bianco', label: 'T-Shirt Donna Stedman Bianco',    taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
+  { id: 'x_tsh_bimbo_jhk_bianco',   label: 'T-Shirt Bimbo JHK Bianco',          taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Extra' },
+  { id: 'x_tsh_uomo_jhk_grigio',    label: 'T-Shirt Uomo JHK Grigio',           taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
+  { id: 'x_tsh_uomo_fotl_verdebot', label: 'T-Shirt Uomo FOTL Verde Bottiglia', taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
+  { id: 'x_tsh_uomo_jhk_ocra',      label: 'T-Shirt Uomo JHK Giallo Ocra',      taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
+  { id: 'x_tsh_uomo_fotl_navy',     label: 'T-Shirt Uomo FOTL Navy',            taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
+  { id: 'x_tsh_donna_jhk_navy',     label: 'T-Shirt Donna JHK Navy',            taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
+  { id: 'x_tsh_uomo_roly_subl',     label: 'T-Shirt Uomo Roly Sublimatica',     taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
+  { id: 'x_tsh_donna_roly_subl',    label: 'T-Shirt Donna Roly Sublimatica',    taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
+  { id: 'x_crop_jhk_nero',          label: 'Crop Top JHK Nero',                 taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
+  { id: 'x_tsh_uomo_gildan_nero',   label: 'T-Shirt Uomo Gildan Nero',          taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
+  { id: 'x_tsh_donna_gildan_nero',  label: 'T-Shirt Donna Gildan Nero',         taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
+  { id: 'x_tsh_bimbo_nero',         label: 'T-Shirt Bimbo Nero',                taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Extra' },
+  { id: 'x_toppe_tarocchi',         label: 'Toppe per Tarocchi',                taglie: false, taglieLista: [],                   gruppo: 'Extra' },
 ];
+const GRUPPI_BLANK = ['Tessile', 'Shopper / Zaini', 'Extra'];
 function getCatBlank(id) { return CATEGORIE_BLANK.find(c => c.id === id); }
+
+// I due menù a tendina del blank (creazione e filtro) sono generati da
+// CATEGORIE_BLANK: prima erano scritti a mano e avevano già perso il passo.
+function popolaSelectBlank() {
+  const opts = GRUPPI_BLANK.map(g => {
+    const righe = CATEGORIE_BLANK.filter(c => (c.gruppo || 'Tessile') === g);
+    if (!righe.length) return '';
+    return `<optgroup label="${g}">` +
+      righe.map(c => `<option value="${c.id}">${c.label}</option>`).join('') + `</optgroup>`;
+  }).join('');
+  const sel = document.getElementById('sb-cat');
+  if (sel) { const p = sel.value; sel.innerHTML = '<option value="">-- seleziona --</option>' + opts; sel.value = p; }
+  const filt = document.getElementById('filter-blank-cat');
+  if (filt) { const p = filt.value; filt.innerHTML = '<option value="">Tutte le categorie</option>' + opts; filt.value = p; }
+}
 
 // ── Toppe blank (non stampate) — tipi fissi, solo quantità ──
 const TOPPE_BLANK_TIPI = [
@@ -1625,8 +1688,12 @@ function getCatPerLogo(logoNome) {
 function getCat(id) { return CATEGORIE.find(c => c.id === id); }
 const CAT_LABEL_CLASS = { tshirt_uomo:'cat-uomo', tshirt_donna:'cat-donna', tshirt_bambino:'cat-bambino', canotte:'cat-can', shoppers:'cat-shop', teli_mare:'cat-teli', felpe:'cat-can' };
 function getCatLabelClass(catId) { return CAT_LABEL_CLASS[catId] || 'cat-shop'; }
-const MAGAZZINI = ['avigliana', 'napoli', 'tour'];
-let stockTab = 'avigliana'; // current tab
+// L'ordine di questo array decide l'ordine di visualizzazione ovunque
+// (tab dello Stock Tessile, righe del Totale). Napoli è il magazzino
+// principale dal 12/2026, quindi viene prima. Nessuna logica dipende
+// dalla posizione: sono tutti cicli e somme. (v3.6.0)
+const MAGAZZINI = ['napoli', 'avigliana', 'tour'];
+let stockTab = 'napoli'; // tab iniziale: il magazzino principale
 // ─────────────────────────────────────────────
 // FIREBASE CONFIG
 // ─────────────────────────────────────────────
@@ -1816,7 +1883,7 @@ function avviaListeners() {
   _unsubscribeData = DOC_REF.onSnapshot(snap => {
     if (!snap.exists) return;
     const nuovi = snap.data();
-    const campiLeggeri = ['fornitori','loghi','ordini','eventi','movimentiAcc','accessori','nextFornId','nextLogoId','nextOrdId','nextMovId','nextVendId','nextMovAccId','nextEvId','snapshots','prezziCzk','blankArticoli','blankOrdini','nextBlankId','nextBlankOrdId','blankToppe','bacheca','nextBachecaId','correzioneNapoli140825','completamentoNapoli67','trasferimenti','nextTrId','puliziaTourResiduo0821','inventarioCheck'];
+    const campiLeggeri = ['fornitori','loghi','ordini','eventi','movimentiAcc','accessori','nextFornId','nextLogoId','nextOrdId','nextMovId','nextVendId','nextMovAccId','nextEvId','snapshots','prezziCzk','blankArticoli','blankOrdini','nextBlankId','nextBlankOrdId','blankToppe','bacheca','nextBachecaId','correzioneNapoli140825','completamentoNapoli67','trasferimenti','nextTrId','puliziaTourResiduo0821','azzeramentoTour021226','inventarioCheck'];
     campiLeggeri.forEach(k => { if (nuovi[k] !== undefined) db[k] = nuovi[k]; });
     invalidateAll();
     updateFooter();
@@ -2686,6 +2753,110 @@ const PULIZIA_TOUR_RESIDUO = [
   [48,"tshirt_uomo","2XL",1],
   [48,"tshirt_uomo","XL",1],
 ];
+
+// ── Azzeramento stock Adriano On Tour (02/12/2026) ──
+// I pezzi rimasti su Tour sono il reso di una cliente finlandese, inserito a
+// mano il 10/09/2026. Il 02/12 sono stati ricontati dentro l'inventario di
+// Napoli, quindi su Tour sono un doppione: vanno SCARICATI, non trasferiti
+// (un trasferimento verso Napoli li conterebbe due volte).
+// A differenza delle altre correzioni una tantum, l'elenco non è fisso: si
+// legge lo stock reale al momento del clic, così azzera quello che c'è davvero.
+const NOTA_AZZERAMENTO_TOUR = 'Azzeramento Tour 02/12/2026 — reso cliente finlandese, pezzi già conteggiati nell’inventario Napoli';
+
+function _raccogliStockTour() {
+  const righe = [];
+  db.loghi.forEach(l => {
+    getCatPerLogo(l.nome).forEach(cat => {
+      if (cat.taglie) {
+        (cat.taglieLista || TAGLIE).forEach(t => {
+          const s = getStock(l.id, cat.id, t, 'tour');
+          if (s > 0) righe.push({ logoId: l.id, catId: cat.id, taglia: t, qty: s });
+        });
+      } else {
+        const s = getStock(l.id, cat.id, null, 'tour');
+        if (s > 0) righe.push({ logoId: l.id, catId: cat.id, taglia: null, qty: s });
+      }
+    });
+  });
+  return righe;
+}
+
+function apriAzzeraTour() {
+  const el = document.getElementById('azzera-tour-content');
+  if (!el) return;
+  if (db.azzeramentoTour021226) {
+    el.innerHTML = `<div style="margin-top:10px;padding:10px 14px;background:#EAF3DE;border-radius:var(--radius);color:#27500A;font-size:13px">✓ Azzeramento già applicato (da questo o da un altro dispositivo).</div>`;
+    return;
+  }
+  const righe = _raccogliStockTour();
+  if (!righe.length) {
+    el.innerHTML = `<div style="margin-top:10px;padding:10px 14px;background:var(--surface2);border-radius:var(--radius);font-size:13px">Lo stock Tour è già a zero: non c'è niente da scaricare.</div>`;
+    return;
+  }
+  const tot = righe.reduce((a, r) => a + r.qty, 0);
+  const perLogo = {};
+  righe.forEach(r => {
+    if (!perLogo[r.logoId]) perLogo[r.logoId] = { tot: 0, dett: [] };
+    perLogo[r.logoId].tot += r.qty;
+    const cat = getCat(r.catId);
+    perLogo[r.logoId].dett.push(`${cat?.label || r.catId}${r.taglia ? ' ' + r.taglia : ''}: ${r.qty}`);
+  });
+  const righeHtml = Object.keys(perLogo).sort((a, b) =>
+    (getLogo(parseInt(a))?.nome || '').localeCompare(getLogo(parseInt(b))?.nome || '', 'it')
+  ).map(id => `<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:12px">
+      <strong>${getLogo(parseInt(id))?.nome || 'Logo #' + id}</strong> (${perLogo[id].tot} pz)<br>
+      <span style="color:var(--text3)">${perLogo[id].dett.join(' · ')}</span>
+    </div>`).join('');
+
+  el.innerHTML = `<div style="margin-top:10px;padding:14px 16px;background:#FCEBEB;border-radius:var(--radius-lg);border:1px solid #E8A5A5">
+    <div style="font-weight:700;color:#791F1F;margin-bottom:8px">⚠️ Conferma: scarica ${tot} pz da Adriano On Tour (${Object.keys(perLogo).length} loghi, ${righe.length} varianti)</div>
+    <p style="font-size:12px;color:#791F1F;margin:0 0 10px">Questi pezzi <strong>non vengono spostati</strong> in un altro magazzino: sono già stati contati dentro Napoli il 02/12, quindi trasferirli li conterebbe due volte. Dopo l'operazione Tour resta a 0 e il totale generale cala di ${tot} pz.</p>
+    <div style="max-height:300px;overflow-y:auto;margin-bottom:12px;background:var(--surface);border-radius:var(--radius);padding:0 10px">${righeHtml}</div>
+    <p style="font-size:11px;color:var(--text3);margin-bottom:10px">Verrà scaricato automaticamente un backup di sicurezza prima di procedere.</p>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-sm" onclick="document.getElementById('azzera-tour-content').innerHTML=''">Annulla</button>
+      <button class="btn btn-sm btn-danger" onclick="eseguiAzzeraTour()">Conferma — azzera Tour</button>
+    </div>
+  </div>`;
+}
+
+async function eseguiAzzeraTour() {
+  if (db.azzeramentoTour021226) { showToast('Azzeramento già applicato in precedenza'); return; }
+  const righe = _raccogliStockTour();
+  if (!righe.length) { showToast('Lo stock Tour è già a zero'); return; }
+  const tot = righe.reduce((a, r) => a + r.qty, 0);
+  const nLoghi = new Set(righe.map(r => r.logoId)).size;
+  if (!confirm(`Scaricare ${tot} pz da Adriano On Tour su ${nLoghi} loghi?\n\nI pezzi NON vengono spostati altrove: erano già stati contati nell'inventario di Napoli.\n\nVerrà scaricato prima un backup di sicurezza.`)) return;
+
+  scaricaBackupLocale(true);
+  await new Promise(r => setTimeout(r, 600));
+
+  const nuoviMov = righe.map(r => ({
+    id: db.nextMovId++,
+    logoId: r.logoId, catId: r.catId, taglia: r.taglia,
+    qty: r.qty, tipo: 'scarico', magazzino: 'tour',
+    ordineId: null, data: today(), note: NOTA_AZZERAMENTO_TOUR,
+  }));
+  nuoviMov.forEach(m => db.movimenti.push(m));
+  db.azzeramentoTour021226 = true;
+  invalidateStockIndex();
+  renderStock();
+  renderStockMetrics();
+
+  const el = document.getElementById('azzera-tour-content');
+  if (el) el.innerHTML = `<div style="margin-top:10px;padding:10px 14px;background:var(--surface2);border-radius:var(--radius);font-size:13px">Salvataggio in corso...</div>`;
+
+  try {
+    await saveMovimentiBatch(nuoviMov);
+    await saveDBFields({ nextMovId: db.nextMovId, azzeramentoTour021226: true });
+    if (el) el.innerHTML = `<div style="margin-top:10px;padding:10px 14px;background:#EAF3DE;border-radius:var(--radius);color:#27500A;font-size:13px">✓ Tour azzerato: ${tot} pz scaricati su ${nLoghi} loghi.</div>`;
+    showToast(`✓ Adriano On Tour azzerato — ${tot} pz scaricati`);
+  } catch (e) {
+    console.error('Errore azzeramento Tour:', e);
+    showSyncStatus('⚠️ Errore salvataggio — riprova', true);
+    if (el) el.innerHTML = `<div style="margin-top:10px;padding:10px 14px;background:#FCEBEB;border-radius:var(--radius);color:#791F1F;font-size:13px">⚠️ Errore nel salvataggio: ricarica la pagina e verifica lo stock Tour prima di riprovare.</div>`;
+  }
+}
 
 function apriPuliziaTourResiduo() {
   const el = document.getElementById('pulizia-tour-residuo-content');
@@ -6754,11 +6925,12 @@ function totaleArticoloBlank(art) {
 function aggiungiArticoloBlank() {
   ensureBlankStructures();
   const catId = document.getElementById('sb-cat').value;
-  const brand = document.getElementById('sb-brand').value.trim();
-  const colore = document.getElementById('sb-colore').value.trim();
+  // Dalla v3.6.0 molte categorie hanno già colore e marca nel nome (es.
+  // "T-Shirt Uomo Gildan Nero"): brand e colore diventano facoltativi, e chi
+  // li lascia vuoti ottiene una riga sola per quella categoria.
+  const brand = document.getElementById('sb-brand').value.trim() || '—';
+  const colore = document.getElementById('sb-colore').value.trim() || '—';
   if (!catId) { showToast('Seleziona una categoria'); return; }
-  if (!brand) { showToast('Inserisci il brand'); return; }
-  if (!colore) { showToast('Inserisci il colore'); return; }
 
   // Evita duplicati esatti (stessa cat+brand+colore)
   const esiste = db.blankArticoli.find(a => a.catId === catId && a.brand.toLowerCase() === brand.toLowerCase() && a.colore.toLowerCase() === colore.toLowerCase());
@@ -6779,6 +6951,33 @@ function aggiungiArticoloBlank() {
   renderStockBlank();
   renderBlankMetrics();
   showToast(`Articolo blank creato: ${cat.label} ${brand} ${colore}`);
+}
+
+// Apre una riga vuota per ogni categoria blank che non ne ha ancora nessuna,
+// così l'inventario si fa scrivendo solo le quantità invece di creare a mano
+// decine di articoli. Non tocca le categorie che hanno già almeno una riga,
+// quindi si può rilanciare dopo aver aggiunto altre categorie.
+function creaRigheBlankMancanti() {
+  ensureBlankStructures();
+  const conArticoli = new Set(db.blankArticoli.map(a => a.catId));
+  const mancanti = CATEGORIE_BLANK.filter(c => !conArticoli.has(c.id));
+  const esito = document.getElementById('blank-righe-mancanti-esito');
+  if (!mancanti.length) {
+    if (esito) esito.innerHTML = `<div style="margin-top:10px;padding:10px 14px;background:var(--surface2);border-radius:var(--radius);font-size:13px">Ogni categoria ha già almeno una riga: non c'è niente da creare.</div>`;
+    return;
+  }
+  if (!confirm(`Creare ${mancanti.length} righe a 0 pz, una per ogni categoria ancora vuota?\n\n${mancanti.map(c => '• ' + c.label).join('\n')}`)) return;
+
+  mancanti.forEach(c => {
+    const qty = {};
+    if (c.taglie) c.taglieLista.forEach(t => qty[t] = 0); else qty['_'] = 0;
+    db.blankArticoli.push({ id: db.nextBlankId++, catId: c.id, brand: '—', colore: '—', qty });
+  });
+  saveDBFields({ blankArticoli: db.blankArticoli, nextBlankId: db.nextBlankId });
+  renderStockBlank();
+  renderBlankMetrics();
+  if (esito) esito.innerHTML = `<div style="margin-top:10px;padding:10px 14px;background:#EAF3DE;border-radius:var(--radius);color:#27500A;font-size:13px">✓ Create ${mancanti.length} righe a 0 pz.</div>`;
+  showToast(`✓ ${mancanti.length} righe blank create`);
 }
 
 function aggiornaCellaBlank(artId, taglia, val) {
@@ -6828,6 +7027,7 @@ function renderBlankMetrics() {
 
 function renderStockBlank() {
   ensureBlankStructures();
+  popolaSelectBlank();
   const grid = document.getElementById('stock-blank-grid');
   if (!grid) return;
   const search = (document.getElementById('filter-blank-search')?.value || '').toLowerCase();
@@ -6853,7 +7053,7 @@ function renderStockBlank() {
 
   const catLabelClass = { tshirt_uomo:'cat-uomo', tshirt_donna:'cat-donna', tshirt_bambino:'cat-bambino', canotte:'cat-can', shoppers:'cat-shop' };
 
-  grid.innerHTML = articoli.map(art => {
+  const cardHtml = (art) => {
     const cat = getCatBlank(art.catId);
     const lblCls = catLabelClass[art.catId] || 'cat-shop';
     const tot = totaleArticoloBlank(art);
@@ -6879,13 +7079,27 @@ function renderStockBlank() {
     return `<div style="margin-bottom:14px;padding:14px 16px;background:var(--surface2);border-radius:var(--radius-lg);border:1px solid var(--border)">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
         <span class="stock-cat-label ${lblCls}">${cat.label}</span>
-        <span style="font-weight:700;font-size:15px">${art.brand}</span>
-        <span style="padding:2px 10px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12px">${art.colore}</span>
+        ${art.brand && art.brand !== '—' ? `<span style="font-weight:700;font-size:15px">${art.brand}</span>` : ''}
+        ${art.colore && art.colore !== '—' ? `<span style="padding:2px 10px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12px">${art.colore}</span>` : ''}
         <span id="blank-tot-${art.id}" style="font-size:13px;font-weight:700;color:var(--text2);margin-left:auto">${tot} pz</span>
         <button onclick="eliminaArticoloBlank(${art.id})" title="Elimina articolo" style="padding:3px 9px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--red);cursor:pointer;font-size:12px">✕</button>
       </div>
       ${cellsHtml}
     </div>`;
+  };
+
+  // Le schede escono raggruppate per Tessile / Shopper-Zaini / Extra, con
+  // l'intestazione del gruppo e il totale pezzi: un gruppo senza articoli
+  // non compare.
+  grid.innerHTML = GRUPPI_BLANK.map(g => {
+    const diGruppo = articoli.filter(a => ((getCatBlank(a.catId) || {}).gruppo || 'Tessile') === g);
+    if (!diGruppo.length) return '';
+    const tot = diGruppo.reduce((s, a) => s + totaleArticoloBlank(a), 0);
+    return `<div style="display:flex;align-items:baseline;gap:10px;margin:18px 0 10px">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text2)">${g}</div>
+        <div style="flex:1;height:1px;background:var(--border)"></div>
+        <div style="font-size:12px;font-weight:600;color:var(--text3)">${diGruppo.length} ${diGruppo.length === 1 ? 'articolo' : 'articoli'} · ${tot} pz</div>
+      </div>` + diGruppo.map(cardHtml).join('');
   }).join('');
 }
 
