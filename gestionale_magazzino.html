@@ -1574,7 +1574,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '3.6.1'; // aggiornare ad ogni modifica
+const VERSION = '3.7.0'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -7041,6 +7041,40 @@ function renderBlankMetrics() {
   `;
 }
 
+// Colori del blank. Il colore si ricava dal nome: nelle categorie nuove sta
+// nell'etichetta ("Shopper Lilla"), in quelle storiche nel campo colore
+// dell'articolo ("T-Shirt Uomo" + "NERO"). L'ordine conta: le voci di due
+// parole vanno provate prima, e 'ner' per ultimo perché è la più corta.
+const COLORI_BLANK = [
+  { cerca: 'verde bottiglia', nome: 'Verde Bottiglia', hex: '#0B3D2E' },
+  { cerca: 'giallo ocra',     nome: 'Giallo Ocra',     hex: '#C8912B' },
+  { cerca: 'navy',            nome: 'Navy',            hex: '#1B2A4A' },
+  { cerca: 'natural',         nome: 'Natural',         hex: '#D9CBB3' },
+  { cerca: 'grigio',          nome: 'Grigio',          hex: '#9AA0A6' },
+  { cerca: 'lilla',           nome: 'Lilla',           hex: '#B9A3D9' },
+  { cerca: 'rosa',            nome: 'Rosa',            hex: '#E9A6BC' },
+  { cerca: 'bianc',           nome: 'Bianco',          hex: '#FFFFFF' },
+  { cerca: 'ner',             nome: 'Nero',            hex: '#17171A' },
+];
+
+function coloreBlank(art, cat) {
+  const colore = (art.colore && art.colore !== '—') ? art.colore : '';
+  const testo = (colore + ' ' + ((cat && cat.label) || '')).toLowerCase();
+  return COLORI_BLANK.find(c => testo.includes(c.cerca)) || null;
+}
+
+// Testo leggibile sopra la pastiglia: fra nero e bianco sceglie quello che fa
+// più contrasto (luminanza relativa WCAG). Una soglia secca sbagliava i toni
+// medi come l'ocra e il grigio, dove il bianco si legge male.
+function testoSuColore(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const canale = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const L = 0.2126 * canale((n >> 16) & 255) + 0.7152 * canale((n >> 8) & 255) + 0.0722 * canale(n & 255);
+  const contrastoNero = (L + 0.05) / 0.05;
+  const contrastoBianco = 1.05 / (L + 0.05);
+  return contrastoNero >= contrastoBianco ? '#17171A' : '#FFFFFF';
+}
+
 function renderStockBlank() {
   ensureBlankStructures();
   popolaSelectBlank();
@@ -7058,13 +7092,14 @@ function renderStockBlank() {
     return;
   }
 
-  // Ordina per categoria, poi brand, poi colore
-  const catOrder = CATEGORIE_BLANK.map(c => c.id);
-  articoli.sort((a,b) => {
-    const ci = catOrder.indexOf(a.catId) - catOrder.indexOf(b.catId);
-    if (ci !== 0) return ci;
-    if (a.brand !== b.brand) return a.brand.localeCompare(b.brand,'it');
-    return a.colore.localeCompare(b.colore,'it');
+  // Ordine alfabetico per nome della categoria, poi brand, poi colore.
+  articoli.sort((a, b) => {
+    const la = (getCatBlank(a.catId) || {}).label || a.catId;
+    const lb = (getCatBlank(b.catId) || {}).label || b.catId;
+    const c = la.localeCompare(lb, 'it', { sensitivity: 'base', numeric: true });
+    if (c !== 0) return c;
+    if (a.brand !== b.brand) return (a.brand || '').localeCompare(b.brand || '', 'it');
+    return (a.colore || '').localeCompare(b.colore || '', 'it');
   });
 
   const catLabelClass = { tshirt_uomo:'cat-uomo', tshirt_donna:'cat-donna', tshirt_bambino:'cat-bambino', canotte:'cat-can', shoppers:'cat-shop' };
@@ -7096,7 +7131,16 @@ function renderStockBlank() {
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
         <span class="stock-cat-label ${lblCls}">${cat.label}</span>
         ${art.brand && art.brand !== '—' ? `<span style="font-weight:700;font-size:15px">${art.brand}</span>` : ''}
-        ${art.colore && art.colore !== '—' ? `<span style="padding:2px 10px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12px">${art.colore}</span>` : ''}
+        ${(() => {
+          const col = coloreBlank(art, cat);
+          if (col) {
+            return `<span title="${col.nome}" style="padding:3px 12px;border-radius:99px;background:${col.hex};color:${testoSuColore(col.hex)};border:1px solid rgba(128,128,128,.45);font-size:12px;font-weight:600;letter-spacing:.02em">${col.nome}</span>`;
+          }
+          if (art.colore && art.colore !== '—') {
+            return `<span style="padding:2px 10px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12px">${art.colore}</span>`;
+          }
+          return '';
+        })()}
         <span id="blank-tot-${art.id}" style="font-size:13px;font-weight:700;color:var(--text2);margin-left:auto">${tot} pz</span>
         <button onclick="eliminaArticoloBlank(${art.id})" title="Elimina articolo" style="padding:3px 9px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--red);cursor:pointer;font-size:12px">✕</button>
       </div>
