@@ -1574,7 +1574,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '3.6.0'; // aggiornare ad ogni modifica
+const VERSION = '3.6.1'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -1645,7 +1645,6 @@ const CATEGORIE_BLANK = [
   { id: 'x_tsh_uomo_gildan_nero',   label: 'T-Shirt Uomo Gildan Nero',          taglie: true,  taglieLista: TAGLIE_BLANK_UOMO,    gruppo: 'Extra' },
   { id: 'x_tsh_donna_gildan_nero',  label: 'T-Shirt Donna Gildan Nero',         taglie: true,  taglieLista: TAGLIE_BLANK_DONNA,   gruppo: 'Extra' },
   { id: 'x_tsh_bimbo_nero',         label: 'T-Shirt Bimbo Nero',                taglie: true,  taglieLista: TAGLIE_BLANK_BAMBINO, gruppo: 'Extra' },
-  { id: 'x_toppe_tarocchi',         label: 'Toppe per Tarocchi',                taglie: false, taglieLista: [],                   gruppo: 'Extra' },
 ];
 const GRUPPI_BLANK = ['Tessile', 'Shopper / Zaini', 'Extra'];
 function getCatBlank(id) { return CATEGORIE_BLANK.find(c => c.id === id); }
@@ -1672,6 +1671,7 @@ const TOPPE_BLANK_TIPI = [
   { id: 'rett_piccole',     label: 'Toppe Rettangolari Piccole' },
   { id: 'rett_medie',       label: 'Toppe Rettangolari Medie' },
   { id: 'rett_grandi',      label: 'Toppe Rettangolari Grandi' },
+  { id: 'tarocchi',         label: 'Toppe per Tarocchi' },
 ];
 function getToppaBlankTipo(id) { return TOPPE_BLANK_TIPI.find(t => t.id === id); }
 
@@ -6909,6 +6909,22 @@ function ensureBlankStructures() {
     TOPPE_BLANK_TIPI.forEach(t => db.blankToppe[t.id] = 0);
   }
   TOPPE_BLANK_TIPI.forEach(t => { if (db.blankToppe[t.id] === undefined) db.blankToppe[t.id] = 0; });
+
+  // v3.6.1 — Le "Toppe per Tarocchi" erano finite per sbaglio fra le categorie
+  // del blank TESSILE: il loro posto è qui, fra le toppe. Se la riga sbagliata
+  // è già stata creata la togliamo, portandoci dietro la quantità eventualmente
+  // già scritta, così non si perde nulla.
+  const vecchiaRiga = db.blankArticoli.filter(a => a.catId === 'x_toppe_tarocchi');
+  if (vecchiaRiga.length) {
+    const qta = vecchiaRiga.reduce((s, a) => s + totaleArticoloBlank(a), 0);
+    if (qta > 0) db.blankToppe.tarocchi = (db.blankToppe.tarocchi || 0) + qta;
+    db.blankArticoli = db.blankArticoli.filter(a => a.catId !== 'x_toppe_tarocchi');
+    saveDBFields({ blankArticoli: db.blankArticoli, blankToppe: db.blankToppe });
+  }
+
+  // Rete di sicurezza: un articolo che punta a una categoria non più esistente
+  // non deve far saltare il render dello stock blank.
+  db.blankArticoli.forEach(a => { if (!getCatBlank(a.catId)) a._catSconosciuta = true; });
 }
 
 function getBlankTaglie(catId) {
@@ -7054,7 +7070,7 @@ function renderStockBlank() {
   const catLabelClass = { tshirt_uomo:'cat-uomo', tshirt_donna:'cat-donna', tshirt_bambino:'cat-bambino', canotte:'cat-can', shoppers:'cat-shop' };
 
   const cardHtml = (art) => {
-    const cat = getCatBlank(art.catId);
+    const cat = getCatBlank(art.catId) || { label: art.catId, taglie: false, taglieLista: [] };
     const lblCls = catLabelClass[art.catId] || 'cat-shop';
     const tot = totaleArticoloBlank(art);
     let cellsHtml;
