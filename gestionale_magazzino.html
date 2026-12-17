@@ -742,10 +742,12 @@
         </div>
         <div id="azzera-tour-content"></div>
         <div class="sep"></div>
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <!-- Sparisce una volta fatta: è una operazione una tantum e lasciarla
+             lì a festival in corso è solo un pulsante in più da non premere. -->
+        <div id="riga-migra-registri" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <div style="font-size:13px;color:var(--text2)">Manutenzione database:</div>
           <button class="btn btn-sm" style="border-color:var(--accent);color:var(--accent)" onclick="migraRegistriSuCollezioni()">🗜️ Sposta i registri nelle collezioni</button>
-          <span style="font-size:11px;color:var(--text3)">Alleggerisce il documento principale, che è al 64% del limite Firebase. Da fare una volta sola, quando tutti i device hanno questa versione</span>
+          <span style="font-size:11px;color:var(--text3)">Alleggerisce il documento principale. Da fare una volta sola, quando tutti i device hanno questa versione</span>
         </div>
         <div id="migra-registri-esito"></div>
       </div>
@@ -1620,7 +1622,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '5.0.1'; // aggiornare ad ogni modifica
+const VERSION = '5.1.0'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -1803,6 +1805,12 @@ const auth = firebase.auth();
 let db = { fornitori: [], loghi: [], ordini: [], movimenti: [], nextFornId: 1, nextLogoId: 1, nextOrdId: 1, nextMovId: 1 };
 let isSaving = false;
 
+// Ora dell'ultimo record ricevuto, per collezione (millisecondi del SERVER).
+// È il segnaposto della sincronizzazione: "dammi tutto ciò che è arrivato da
+// qui in poi". Vedi conTs() più sotto per il perché non si usa più il numero
+// progressivo del record.
+let _ultimoTs = { movimenti: 0, vendite: 0 };
+
 // ── MIGRAZIONE: sposta vendite e movimenti in collezioni separate ──
 async function migraSeNecessario() {
   const doc = await DOC_REF.get();
@@ -1937,7 +1945,7 @@ function salvaRecordRegistro(campo, rec) {
   if (!r) return Promise.resolve();
   timbraRecord(rec);
   segnalaModifica(campo === 'snapshots' ? 'gli snapshot evento' : 'gli accessori');
-  return r.col.doc(docKeyRecord(rec)).set(rec).catch(e => console.error('salvaRecordRegistro ' + campo + ':', e));
+  return r.col.doc(docKeyRecord(rec)).set(conTs(rec)).catch(e => console.error('salvaRecordRegistro ' + campo + ':', e));
 }
 
 // Salva più record insieme, a blocchi (il batch Firestore ne regge 500).
@@ -1948,7 +1956,7 @@ async function salvaRecordRegistroBatch(campo, records) {
   const CHUNK = 450;
   for (let i = 0; i < records.length; i += CHUNK) {
     const batch = firestore.batch();
-    records.slice(i, i + CHUNK).forEach(rec => batch.set(r.col.doc(docKeyRecord(timbraRecord(rec))), rec));
+    records.slice(i, i + CHUNK).forEach(rec => batch.set(r.col.doc(docKeyRecord(timbraRecord(rec))), conTs(rec)));
     try { await batch.commit(); } catch (e) { console.error('salvaRecordRegistroBatch ' + campo + ':', e); }
   }
 }
@@ -1966,7 +1974,9 @@ async function eliminaRecordRegistro(campo, rec) {
 // Aggiunge un movimento accessori in memoria e lo restituisce, senza salvarlo:
 // chi chiama raccoglie i nuovi e li salva insieme con un batch solo.
 function nuovoMovAcc(dati) {
-    const m = timbraRecord(Object.assign({ id: db.nextMovAccId++ }, dati));
+  if (!Array.isArray(db.movimentiAcc)) db.movimentiAcc = [];
+  if (!db.nextMovAccId) db.nextMovAccId = 1;
+  const m = timbraRecord(Object.assign({ id: db.nextMovAccId++ }, dati));
   db.movimentiAcc.push(m);
   return m;
 }
@@ -2021,8 +2031,9 @@ function avviaListeners() {
     // Vivono in collezioni (v5.0.0) e nel documento il campo resta vuoto dopo
     // la migrazione: lasciarli qui farebbe sovrascrivere il registro in memoria
     // con un array vuoto a ogni scatto del listener.
-    const campiLeggeri = ['fornitori','loghi','ordini','eventi','accessori','nextFornId','nextLogoId','nextOrdId','nextMovId','nextVendId','nextMovAccId','nextEvId','prezziCzk','blankArticoli','blankOrdini','nextBlankId','nextBlankOrdId','blankToppe','blankToppePrezzi','bacheca','nextBachecaId','correzioneNapoli140825','completamentoNapoli67','trasferimenti','nextTrId','puliziaTourResiduo0821','azzeramentoTour021226','inventarioCheck'];
+    const campiLeggeri = ['fornitori','loghi','ordini','eventi','accessori','nextFornId','nextLogoId','nextOrdId','nextMovId','nextVendId','nextMovAccId','nextEvId','prezziCzk','blankArticoli','blankOrdini','nextBlankId','nextBlankOrdId','blankToppe','blankToppePrezzi','bacheca','nextBachecaId','correzioneNapoli140825','completamentoNapoli67','trasferimenti','nextTrId','puliziaTourResiduo0821','azzeramentoTour021226','inventarioCheck','persone','deviceNoti'];
     campiLeggeri.forEach(k => { if (nuovi[k] !== undefined) db[k] = nuovi[k]; });
+    applicaAnagraficaDevice();
     invalidateAll();
     updateFooter();
     const activeSec = document.querySelector('.section.active');
@@ -2117,7 +2128,7 @@ async function ripristinaDaBackup(inputEl) {
         const CHUNK = 450;
         for (let i = 0; i < db.vendite.length; i += CHUNK) {
           const batch = firestore.batch();
-          db.vendite.slice(i, i+CHUNK).forEach(v => batch.set(VEND_COL.doc(docKeyRecord(v)), v));
+          db.vendite.slice(i, i+CHUNK).forEach(v => batch.set(VEND_COL.doc(docKeyRecord(v)), conTs(v)));
           await batch.commit();
         }
       }
@@ -2186,8 +2197,10 @@ async function loadDB() {
       VEND_COL.orderBy('id').get(),
       MOV_COL.orderBy('id').get(),
     ]);
-    db.vendite = vendSnap.docs.map(d => d.data());
-    db.movimenti = movSnap.docs.map(d => d.data());
+    db.vendite = vendSnap.docs.map(leggiRecord);
+    db.movimenti = movSnap.docs.map(leggiRecord);
+    _ultimoTs.vendite = maxTs(db.vendite);
+    _ultimoTs.movimenti = maxTs(db.movimenti);
 
     // Registri su collezione. Finché la migrazione non è stata fatta la
     // collezione è vuota e si tiene quello che c'è nel documento: così una
@@ -2195,13 +2208,15 @@ async function loadDB() {
     await Promise.all(REGISTRI.map(async r => {
       try {
         const snap = await r.col.orderBy('id').get();
-        if (!snap.empty) db[r.campo] = snap.docs.map(d => d.data());
+        if (!snap.empty) db[r.campo] = snap.docs.map(leggiRecord);
         else if (!Array.isArray(db[r.campo])) db[r.campo] = [];
       } catch (e) {
         console.warn('Registro ' + r.campo + ' non letto:', e);
         if (!Array.isArray(db[r.campo])) db[r.campo] = [];
       }
+      _ultimoTs[r.campo] = maxTs(db[r.campo]);
     }));
+    applicaAnagraficaDevice();
     invalidateStockIndex();
 
     // Aggiorna il baseline dei dati sani SOLO se abbiamo letto dal server
@@ -2325,10 +2340,38 @@ async function avviaListenerSync() {
     const s = snap.data();
     if ((s.ts || 0) === tsIniziale) return;          // stato di partenza
     if (s.sessione === SESSION_ID) return;           // le mie modifiche
+    // Le modifiche OPERATIVE — una vendita, una rettifica di stock — si
+    // applicano da sole: a tre casse aperte sullo stesso magazzino, aspettare
+    // che qualcuno prema un pulsante significa vendere due volte l'ultimo
+    // pezzo di una taglia. Le modifiche di CONFIGURAZIONE (prezzi, loghi,
+    // eventi) restano col banner: sono rare, non urgenti, e ridisegnare una
+    // schermata di anagrafica mentre la si sta compilando dà fastidio.
+    if (COSE_OPERATIVE.includes(s.cosa)) { programmaSyncAutomatica(); return; }
     _modificheRemote.push({ chi: s.chi, device: s.device, cosa: s.cosa });
     if (_modificheRemote.length > 20) _modificheRemote.shift();
     mostraBannerSync();
   }, err => console.warn('Listener sync:', err));
+}
+
+// Quali modifiche si applicano da sole, senza chiedere niente a nessuno.
+const COSE_OPERATIVE = ['lo stock tessile', 'le vendite', 'gli accessori', 'gli snapshot evento'];
+
+// Tre postazioni che vendono insieme generano raffiche di segnali: li si
+// raggruppa e si scarica una volta sola, qualche secondo dopo l'ultimo.
+let _timerSync = null;
+let _syncInCorso = false;
+function programmaSyncAutomatica(ritardoMs) {
+  if (_timerSync) clearTimeout(_timerSync);
+  _timerSync = setTimeout(async () => {
+    _timerSync = null;
+    if (_syncInCorso) { programmaSyncAutomatica(1500); return; }  // ne arriverà un'altra
+    _syncInCorso = true;
+    try {
+      await aggiornaDaRemoto({ silenzioso: true });
+      _oraUltimaSync = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+      updateFooter();
+    } finally { _syncInCorso = false; }
+  }, ritardoMs || 2500);
 }
 
 function descriviModificheRemote() {
@@ -2351,73 +2394,125 @@ function mostraBannerSync() {
   b.style.display = 'flex';
 }
 
-// Scarica SOLO i record più recenti di quelli che abbiamo già e li innesta.
-// Niente rilettura completa: su 19.000 movimenti una correzione costa 1-2 letture.
-async function aggiornaDaRemoto() {
+// Innesta nell'array `campo` i record arrivati, scartando quelli che abbiamo
+// già. La chiave della deduplica è id+device, non il solo id: due device
+// POSSONO aver creato lo stesso numero, e sono due record diversi.
+function innestaRecord(campo, snapshots, filtro) {
+  if (!Array.isArray(db[campo])) db[campo] = [];
+  const visti = new Set(db[campo].map(x => x.id + '|' + (x.device || '')));
+  let n = 0, maxVisto = 0;
+  snapshots.forEach(snap => (snap && snap.docs ? snap.docs : []).forEach(d => {
+    const rec = leggiRecord(d);
+    // Il segnaposto avanza su TUTTO ciò che il server ci ha mostrato, anche
+    // sui record che scartiamo perché già nostri. Avanzarlo solo sui record
+    // nuovi lo terrebbe fermo quando vendiamo da soli — e ogni
+    // sincronizzazione successiva riscaricherebbe le nostre stesse vendite.
+    if (typeof rec.ts === 'number' && rec.ts > maxVisto) maxVisto = rec.ts;
+    if (filtro && !filtro(rec)) return;
+    const k = rec.id + '|' + (rec.device || '');
+    if (visti.has(k)) return;
+    db[campo].push(rec); visti.add(k); n++;
+  }));
+  if (n) db[campo].sort((a, b) => (a.id || 0) - (b.id || 0));
+  // NON si usa il massimo dei record in memoria: i nostri, appena creati, non
+  // hanno timbro (il timbro lo mette il server, vedi conTs). Il massimo di
+  // ciò che abbiamo in mano sarebbe quindi quello delle ALTRE postazioni, e
+  // si perderebbero le vendite intermedie.
+  _ultimoTs[campo] = Math.max(_ultimoTs[campo] || 0, maxVisto);
+  return n;
+}
+
+// Non ridisegnare sotto le mani di chi sta lavorando. I DATI si aggiornano
+// sempre e subito — quello che si rimanda è solo il disegno, perché a un
+// festival veder sparire lo scontrino a metà battuta è peggio di un numero
+// vecchio di dieci secondi sullo schermo.
+let _ridisegnoInSospeso = false;
+function ridisegnoSicuro() {
+  if (typeof scontrino !== 'undefined' && Array.isArray(scontrino) && scontrino.length > 0) return false;
+  if (document.querySelector('.modal-backdrop.open')) return false;
+  const a = document.activeElement;
+  if (a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)) return false;
+  return true;
+}
+function ridisegnaQuandoPossibile() {
+  if (ridisegnoSicuro()) { _ridisegnoInSospeso = false; ridisegnaSezioneAttiva(); }
+  else _ridisegnoInSospeso = true;
+}
+setInterval(() => { if (_ridisegnoInSospeso) ridisegnaQuandoPossibile(); }, 3000);
+
+// Scarica SOLO i record nuovi e li innesta: niente rilettura completa.
+// Due reti sovrapposte, apposta:
+//  1) per TIMESTAMP — prende tutto ciò che il server ha ricevuto dopo
+//     l'ultima volta, ANCHE se porta un numero che possediamo già. È questa
+//     che regge tre casse che vendono insieme.
+//  2) per NUMERO, con >= invece di > — serve finché un device è rimasto su
+//     una versione che non scrive il timestamp. Costa una lettura in più e
+//     si potrà togliere quando tutti saranno aggiornati.
+// La deduplica su id|device rende innocua la sovrapposizione fra le due.
+async function aggiornaDaRemoto(opts) {
+  const silenzioso = !!(opts && opts.silenzioso);
   const btn = document.getElementById('sync-banner-btn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Aggiorno...'; }
+  if (btn && !silenzioso) { btn.disabled = true; btn.textContent = 'Aggiorno...'; }
   try {
-    // I movimenti che arrivano da Shopify hanno numeri altissimi (900000001+)
-    // e hanno già un listener loro: vanno esclusi dal calcolo, altrimenti il
-    // "massimo che ho" sarebbe sempre 900000009 e non scaricheremmo mai niente.
+    // I movimenti da Shopify hanno numeri altissimi (900000001+) e un listener
+    // loro: esclusi dal calcolo, altrimenti il "massimo che ho" sarebbe sempre
+    // 900000009 e non scaricheremmo mai niente. Timbro non ne hanno, quindi
+    // dalla query per timestamp non escono comunque.
+    const nonShopify = r => (r.id || 0) < SHOPIFY_ID_BASE;
     const maxMov = db.movimenti.reduce((a, m) => (m.id < SHOPIFY_ID_BASE ? Math.max(a, m.id || 0) : a), 0);
     const maxVen = (db.vendite || []).reduce((a, v) => Math.max(a, v.id || 0), 0);
-    const [movSnap, venSnap] = await Promise.all([
-      MOV_COL.where('id', '>', maxMov).where('id', '<', SHOPIFY_ID_BASE).get(),
-      VEND_COL.where('id', '>', maxVen).get(),
-    ]);
-    const vistiMov = new Set(db.movimenti.map(m => m.id + '|' + (m.device || '')));
-    let nMov = 0;
-    movSnap.docs.forEach(d => {
-      const m = d.data();
-      const k = m.id + '|' + (m.device || '');
-      if (vistiMov.has(k)) return;
-      db.movimenti.push(m); vistiMov.add(k); nMov++;
-    });
-    const vistiVen = new Set((db.vendite || []).map(v => v.id + '|' + (v.device || '')));
-    let nVen = 0;
-    venSnap.docs.forEach(d => {
-      const v = d.data();
-      const k = v.id + '|' + (v.device || '');
-      if (vistiVen.has(k)) return;
-      db.vendite.push(v); vistiVen.add(k); nVen++;
-    });
-    db.movimenti.sort((a, b) => (a.id || 0) - (b.id || 0));
+    const vuoto = Promise.resolve({ docs: [] });
 
-    // Stessa logica per i registri su collezione: solo i record più recenti
-    // di quelli che ho già. Aggiungendo un registro alla tabella REGISTRI,
-    // la sincronizzazione lo prende senza altre modifiche.
+    // La query per timestamp va fatta SEMPRE, anche col segnaposto a zero:
+    // è il primo giro dopo l'aggiornamento, quando nessun record ha ancora il
+    // timbro. Saltandola si ricadrebbe sulla sola rete per numero, che non
+    // arriva ai record più VECCHI del nostro massimo — ed è proprio lì che si
+    // nascondono le vendite delle altre postazioni.
+    // Con segnaposto a zero la query restituisce i soli record già timbrati,
+    // che in quel momento sono pochissimi.
+    const [movTs, venTs, movId, venId] = await Promise.all([
+      MOV_COL.where('ts', '>=', tsDaMillis(_ultimoTs.movimenti || 0)).get(),
+      VEND_COL.where('ts', '>=', tsDaMillis(_ultimoTs.vendite || 0)).get(),
+      maxMov ? MOV_COL.where('id', '>=', maxMov).where('id', '<', SHOPIFY_ID_BASE).get() : vuoto,
+      maxVen ? VEND_COL.where('id', '>=', maxVen).get() : vuoto,
+    ]);
+    const nMov = innestaRecord('movimenti', [movTs, movId], nonShopify);
+    const nVen = innestaRecord('vendite',   [venTs, venId]);
+
+    // Stessa logica per i registri su collezione. Aggiungendo una riga alla
+    // tabella REGISTRI, la sincronizzazione lo prende senza altre modifiche.
     let nReg = 0;
     await Promise.all(REGISTRI.map(async r => {
       if (!Array.isArray(db[r.campo])) db[r.campo] = [];
       const maxId = db[r.campo].reduce((a, x) => Math.max(a, x.id || 0), 0);
-      const visti = new Set(db[r.campo].map(x => x.id + '|' + (x.device || '')));
       try {
-        const snap = await r.col.where('id', '>', maxId).get();
-        snap.docs.forEach(d => {
-          const rec = d.data();
-          const k = rec.id + '|' + (rec.device || '');
-          if (visti.has(k)) return;
-          db[r.campo].push(rec); visti.add(k); nReg++;
-        });
-        db[r.campo].sort((a, b) => (a.id || 0) - (b.id || 0));
+        const [perTs, perId] = await Promise.all([
+          r.col.where('ts', '>=', tsDaMillis(_ultimoTs[r.campo] || 0)).get(),
+          maxId ? r.col.where('id', '>=', maxId).get() : vuoto,
+        ]);
+        nReg += innestaRecord(r.campo, [perTs, perId]);
       } catch (e) { console.warn('Sync registro ' + r.campo + ':', e); }
     }));
 
     invalidateStockIndex();
     invalidateAll();
-    ridisegnaSezioneAttiva();
+    ridisegnaQuandoPossibile();
     _modificheRemote = [];
     mostraBannerSync();
-    showToast(`✓ Aggiornato — ${nMov} movimenti, ${nVen} vendite${nReg ? ', ' + nReg + ' accessori' : ''}`);
+    if (!silenzioso) showToast(`✓ Aggiornato — ${nMov} movimenti, ${nVen} vendite${nReg ? ', ' + nReg + ' accessori' : ''}`);
+    return nMov + nVen + nReg;
   } catch (e) {
     console.error('aggiornaDaRemoto:', e);
+    // In automatico non si trascina l'utente in una ricarica completa senza
+    // che l'abbia chiesto: si riproverà al prossimo segnale.
+    if (silenzioso) return 0;
     showToast('Errore aggiornamento — provo con una ricarica completa');
     await ricaricaDati();
     _modificheRemote = [];
     mostraBannerSync();
+    return 0;
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Aggiorna'; }
+    if (btn && !silenzioso) { btn.disabled = false; btn.textContent = 'Aggiorna'; }
   }
 }
 
@@ -2459,7 +2554,7 @@ function saveDBFields(fields, cosa) {
 function saveVendita(v) {
   timbraRecord(v);
   segnalaModifica('le vendite');
-  return VEND_COL.doc(docKeyRecord(v)).set(v).catch(e => console.error('saveVendita:', e));
+  return VEND_COL.doc(docKeyRecord(v)).set(conTs(v)).catch(e => console.error('saveVendita:', e));
 }
 
 // ─────────────────────────────────────────────
@@ -2508,7 +2603,7 @@ async function ritentaPendingMovimenti() {
   showToast(`Tentativo di sincronizzazione di ${list.length} movimento/i...`);
   for (const m of list) {
     try {
-      await MOV_COL.doc(docKeyRecord(m)).set(m);
+      await MOV_COL.doc(docKeyRecord(m)).set(conTs(m));
       removePendingMovimento(m.id);
     } catch(e) {
       console.error('Ritento fallito per movimento', m.id, e);
@@ -2541,10 +2636,40 @@ function docKeyRecord(r) {
   return String(r.id) + '_' + d;
 }
 
+// ─────────────────────────────────────────────
+// TIMBRO TEMPORALE DEL SERVER (v5.1.0)
+// docKeyRecord ha risolto le SCRITTURE in contemporanea: due device che
+// assegnano lo stesso numero non si cancellano più. Restava rotta la LETTURA.
+// La sincronizzazione chiedeva "dammi tutto ciò che ha numero maggiore del mio
+// massimo": se il mio tablet è arrivato al 20001 con il MIO movimento, il
+// 20001 scritto nello stesso istante da un altro tablet non me lo darà mai
+// più, e il suo pezzo venduto resta invisibile qui per sempre.
+// Con due persone che si alternavano capitava di rado; con tre postazioni che
+// vendono insieme per quattro giorni diventa sistematico.
+// Quindi ogni record porta l'ora in cui FIREBASE l'ha ricevuto — non quella
+// del tablet, che a un festival può essere sfasata di minuti — e la
+// sincronizzazione chiede "tutto ciò che è arrivato dopo l'ultima volta".
+// Immune alle collisioni di numero e agli orologi sbagliati.
+// ─────────────────────────────────────────────
+function conTs(rec) {
+  return Object.assign({}, rec, { ts: firebase.firestore.FieldValue.serverTimestamp() });
+}
+// I Timestamp di Firestore non sono serializzabili: lasciati negli oggetti in
+// memoria finirebbero nei backup JSON come {seconds, nanoseconds} e al
+// ripristino non sarebbero più timestamp. In memoria teniamo millisecondi e
+// riconvertiamo solo al momento della query.
+function leggiRecord(d) {
+  const rec = d.data();
+  if (rec && rec.ts && typeof rec.ts.toMillis === 'function') rec.ts = rec.ts.toMillis();
+  return rec;
+}
+function tsDaMillis(ms) { return firebase.firestore.Timestamp.fromMillis(ms); }
+function maxTs(arr) { return (arr || []).reduce((a, x) => Math.max(a, typeof x.ts === 'number' ? x.ts : 0), 0); }
+
 function saveMovimento(m) {
   timbraRecord(m);
   segnalaModifica('lo stock tessile');
-  return MOV_COL.doc(docKeyRecord(m)).set(m)
+  return MOV_COL.doc(docKeyRecord(m)).set(conTs(m))
     .then(() => { removePendingMovimento(m.id); })
     .catch(e => { console.error('saveMovimento:', e); addPendingMovimento(m); });
 }
@@ -2573,7 +2698,7 @@ async function saveMovimentiBatch(movimenti) {
   for (let i = 0; i < movimenti.length; i += CHUNK) {
     const batch = firestore.batch();
     const slice = movimenti.slice(i, i + CHUNK);
-    slice.forEach(m => batch.set(MOV_COL.doc(docKeyRecord(timbraRecord(m))), m));
+    slice.forEach(m => batch.set(MOV_COL.doc(docKeyRecord(timbraRecord(m))), conTs(m)));
     try {
       await batch.commit();
       slice.forEach(m => removePendingMovimento(m.id));
@@ -2603,9 +2728,16 @@ async function deleteMovimento(id) {
   } catch (e) { console.error('deleteMovimento:', e); }
 }
 
+// L'ora dell'ultima sincronizzazione riuscita sta nel piè di pagina e non in
+// un avviso: a un festival serve poter controllare in un attimo che il
+// collegamento sia vivo, senza che nulla salti addosso a chi sta vendendo.
+let _oraUltimaSync = null;
 function updateFooter() {
+  const sync = _oraUltimaSync ? ` · ⇅ ${_oraUltimaSync}` : '';
   document.getElementById('storage-info').textContent =
-    `${(db.loghi||[]).length} loghi · ${(db.ordini||[]).length} ordini · ☁ Firebase · v${VERSION}`;
+    `${(db.loghi||[]).length} loghi · ${(db.ordini||[]).length} ordini · ☁ Firebase · v${VERSION}${sync}`;
+  const rigaMigra = document.getElementById('riga-migra-registri');
+  if (rigaMigra) rigaMigra.style.display = db.registriMigrati ? 'none' : 'flex';
 }
 
 function showSyncStatus(msg, isError) {
@@ -8456,20 +8588,44 @@ function mostraLoginCollaboratore() {
 // Il tablet cambia persona a seconda dell'evento, quindi è marcato
 // `condiviso` e richiede conferma quando si riapre dopo molte ore.
 // ─────────────────────────────────────────────
-const PERSONE = ['Matteo', 'Adriano', 'Carlotta'];
+// Persone e dispositivi sono DATI, non codice (v5.1.0): si aggiungono e si
+// rinominano dal gestionale. I valori qui sotto sono solo il punto di
+// partenza, usato finché nel database non c'è niente.
+const PERSONE_DEFAULT = ['Matteo', 'Adriano', 'Carlotta'];
 // Nota sugli `id`: NON vanno cambiati anche quando cambia l'etichetta.
 // L'id è salvato nel localStorage di ogni device, finisce nella chiave dei
 // documenti Firestore (docKeyRecord) ed è timbrato su ogni record storico.
 // Per questo 'pc-adriano' resta così com'è pur essendo, in realtà, il
 // secondo Mac di Adriano (quello di casa): cambiarlo farebbe perdere
 // l'identità a quel device e scollegherebbe lo storico già registrato.
-const DEVICE_NOTI = [
+const DEVICE_DEFAULT = [
   { id: 'mac-matteo',   label: 'Mac Matteo',                  icona: '💻', persona: 'Matteo' },
   { id: 'pc-carlotta',  label: 'PC Carlotta',                 icona: '🖥️', persona: 'Carlotta' },
   { id: 'mac-adriano',  label: 'Mac Adriano — laboratorio',   icona: '💻', persona: 'Adriano' },
   { id: 'pc-adriano',   label: 'Mac Adriano — casa',          icona: '💻', persona: 'Adriano' },
-  { id: 'tablet',       label: 'Tablet Adriano/Matteo',       icona: '📱', condiviso: true },
+  // Tre postazioni per Hellfest. 'tablet' conserva il suo identificativo
+  // storico: è quello già scritto nel browser del tablet esistente.
+  { id: 'tablet',       label: 'Tablet 1',                    icona: '📱', condiviso: true },
+  { id: 'tablet-2',     label: 'Tablet 2',                    icona: '📱', condiviso: true },
+  { id: 'tablet-3',     label: 'Tablet 3',                    icona: '📱', condiviso: true },
 ];
+
+let PERSONE = PERSONE_DEFAULT.slice();
+let DEVICE_NOTI = DEVICE_DEFAULT.slice();
+
+// Riallinea le due liste a quanto salvato nel database. Chiamata dopo ogni
+// caricamento e a ogni scatto del listener del documento principale.
+function applicaAnagraficaDevice() {
+  if (Array.isArray(db.persone) && db.persone.length) PERSONE = db.persone.slice();
+  if (Array.isArray(db.deviceNoti) && db.deviceNoti.length) DEVICE_NOTI = db.deviceNoti.slice();
+  // Se il device salvato qui è stato rinominato altrove, l'etichetta in alto
+  // nella barra deve seguirlo senza bisogno di ricaricare.
+  if (deviceCorrente) {
+    const agg = DEVICE_NOTI.find(d => d.id === deviceCorrente.id);
+    if (agg) deviceCorrente = agg;
+  }
+  if (typeof aggiornaBadgeIdentita === 'function') aggiornaBadgeIdentita();
+}
 // Ogni scheda aperta ha la sua sessione: serve a distinguere "l'ho fatto io
 // qui" da "l'ho fatto io sull'altro device", che per le notifiche è diverso.
 const SESSION_ID = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -8536,7 +8692,8 @@ function mostraSceltaDevice(soloPersona) {
   if (!soloPersona) {
     el.innerHTML = `<p style="font-size:13px;color:var(--text2);margin:0 0 14px">Su quale dispositivo stai lavorando? Te lo chiedo una volta sola: da qui in poi il gestionale sa chi scrive cosa, e tu continui ad accedere come sempre.</p>`
       + DEVICE_NOTI.map(d => `<button class="btn" style="width:100%;justify-content:flex-start;text-align:left;margin-bottom:8px;padding:12px 14px"
-            onclick="scegliDevice('${d.id}')">${d.icona} &nbsp;<strong>${d.label}</strong>${d.condiviso ? ' <span style="color:var(--text3);font-weight:400">— chiede ogni volta chi lo usa</span>' : ''}</button>`).join('');
+            onclick="scegliDevice('${d.id}')">${d.icona} &nbsp;<strong>${d.label}</strong>${d.condiviso ? ' <span style="color:var(--text3);font-weight:400">— chiede ogni volta chi lo usa</span>' : ''}</button>`).join('')
+      + (isAdmin ? `<button class="btn btn-sm" style="margin-top:8px;color:var(--text3)" onclick="mostraGestioneIdentita()">⚙ Gestisci persone e dispositivi</button>` : '');
     return;
   }
   el.innerHTML = `<p style="font-size:13px;color:var(--text2);margin:0 0 14px">${deviceCorrente.icona} <strong>${deviceCorrente.label}</strong> — chi lo sta usando adesso?</p>`
@@ -8548,7 +8705,10 @@ function mostraSceltaDevice(soloPersona) {
 function scegliDevice(id) {
   deviceCorrente = getDevice(id);
   if (!deviceCorrente) return;
-  if (!deviceCorrente.condiviso) {
+  // Un dispositivo non condiviso ha sempre la stessa persona... purché
+  // qualcuno gliel'abbia detto. Quelli creati dall'editor non ce l'hanno
+  // ancora: si chiede una volta e si ricorda.
+  if (!deviceCorrente.condiviso && deviceCorrente.persona) {
     personaCorrente = deviceCorrente.persona;
     salvaIdentita();
     chiudiIdentita();
@@ -8561,8 +8721,144 @@ function scegliDevice(id) {
 function scegliPersona(p) {
   if (!PERSONE.includes(p)) return;
   personaCorrente = p;
+  // Su un dispositivo personale la scelta vale per sempre: si annota, così
+  // non la richiede a ogni apertura. Su quelli condivisi no, per definizione.
+  if (deviceCorrente && !deviceCorrente.condiviso && !deviceCorrente.persona) {
+    deviceCorrente.persona = p;
+    const i = DEVICE_NOTI.findIndex(d => d.id === deviceCorrente.id);
+    if (i >= 0) { DEVICE_NOTI[i].persona = p; salvaAnagraficaDevice(); }
+  }
   salvaIdentita();
   chiudiIdentita();
+}
+
+// ─────────────────────────────────────────────
+// GESTIONE PERSONE E DISPOSITIVI (v5.1.0)
+// Chi lavora agli eventi cambia di stagione in stagione: non deve servire
+// toccare il codice per aggiungere una persona o un terzo tablet.
+// L'identificativo di un dispositivo, una volta creato, non cambia mai più —
+// è scritto nel browser di quel dispositivo, nella chiave dei documenti su
+// Firestore e sullo storico. Si può rinominare l'etichetta quanto si vuole.
+// ─────────────────────────────────────────────
+function idDisponibile(base) {
+  let slug = (base || 'device').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'device';
+  let id = slug, n = 2;
+  while (DEVICE_NOTI.some(d => d.id === id)) id = slug + '-' + (n++);
+  return id;
+}
+
+async function salvaAnagraficaDevice() {
+  db.persone = PERSONE.slice();
+  db.deviceNoti = DEVICE_NOTI.slice();
+  await saveDBFields({ persone: db.persone, deviceNoti: db.deviceNoti }, 'le persone e i dispositivi');
+}
+
+function mostraGestioneIdentita() {
+  const el = document.getElementById('modal-identita-body');
+  if (!el) return;
+  const riga = 'display:flex;align-items:center;gap:8px;margin-bottom:6px';
+  el.innerHTML = `
+    <p style="font-size:13px;color:var(--text2);margin:0 0 14px">Chi lavora agli eventi e con quali dispositivi. Le modifiche valgono su tutti i device.</p>
+
+    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);margin-bottom:8px">Persone</div>
+    ${PERSONE.map((p, i) => `<div style="${riga}">
+        <input value="${p.replace(/"/g, '&quot;')}" onchange="rinominaPersona(${i}, this.value)"
+               style="flex:1;padding:8px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:13px">
+        <button class="btn btn-sm" onclick="togliPersona(${i})" title="Togli">✕</button>
+      </div>`).join('')}
+    <div style="${riga};margin-bottom:18px">
+      <input id="nuova-persona" placeholder="Aggiungi una persona..." onkeydown="if(event.key==='Enter')aggiungiPersona()"
+             style="flex:1;padding:8px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:13px">
+      <button class="btn btn-sm btn-primary" onclick="aggiungiPersona()">Aggiungi</button>
+    </div>
+
+    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);margin-bottom:8px">Dispositivi</div>
+    ${DEVICE_NOTI.map((d, i) => `<div style="${riga}">
+        <span style="font-size:16px">${d.icona || '💻'}</span>
+        <input value="${(d.label || '').replace(/"/g, '&quot;')}" onchange="rinominaDevice(${i}, this.value)"
+               style="flex:1;padding:8px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:13px">
+        ${d.condiviso ? '<span style="font-size:10px;color:var(--text3);white-space:nowrap">chiede chi lo usa</span>' : ''}
+        <button class="btn btn-sm" onclick="togliDevice(${i})" title="Togli">✕</button>
+      </div>`).join('')}
+    <div style="${riga}">
+      <input id="nuovo-device" placeholder="Aggiungi un dispositivo..." onkeydown="if(event.key==='Enter')aggiungiDevice()"
+             style="flex:1;padding:8px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:13px">
+      <select id="nuovo-device-tipo" style="padding:8px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:13px">
+        <option value="📱">📱 Tablet</option>
+        <option value="💻">💻 Portatile</option>
+        <option value="🖥️">🖥️ Fisso</option>
+      </select>
+      <button class="btn btn-sm btn-primary" onclick="aggiungiDevice()">Aggiungi</button>
+    </div>
+    <p style="font-size:11px;color:var(--text3);margin:14px 0 0">Togliere un dispositivo non cancella nulla di quello che ha registrato: sparisce solo dall'elenco di scelta.</p>
+    <button class="btn btn-sm" style="margin-top:14px;color:var(--text3)" onclick="mostraSceltaDevice(false)">← torna alla scelta</button>`;
+}
+
+function aggiungiPersona() {
+  const inp = document.getElementById('nuova-persona');
+  const nome = (inp.value || '').trim();
+  if (!nome) return;
+  if (PERSONE.includes(nome)) { showToast('C\'è già una persona con questo nome'); return; }
+  PERSONE.push(nome);
+  salvaAnagraficaDevice();
+  mostraGestioneIdentita();
+}
+
+function rinominaPersona(i, nome) {
+  nome = (nome || '').trim();
+  if (!nome || !PERSONE[i]) return;
+  const vecchio = PERSONE[i];
+  PERSONE[i] = nome;
+  // Lo storico già scritto conserva il nome vecchio: è un dato di fatto, non
+  // va riscritto. Cambia solo chi è questa persona da qui in avanti.
+  if (personaCorrente === vecchio) { personaCorrente = nome; salvaIdentita(); }
+  DEVICE_NOTI.forEach(d => { if (d.persona === vecchio) d.persona = nome; });
+  salvaAnagraficaDevice();
+  mostraGestioneIdentita();
+}
+
+function togliPersona(i) {
+  const nome = PERSONE[i];
+  if (!nome) return;
+  if (PERSONE.length <= 1) { showToast('Deve restare almeno una persona'); return; }
+  if (!confirm(`Togliere ${nome} dall'elenco?\n\nLo storico delle sue vendite e dei suoi movimenti resta intatto.`)) return;
+  PERSONE.splice(i, 1);
+  if (personaCorrente === nome) personaCorrente = null;
+  salvaAnagraficaDevice();
+  mostraGestioneIdentita();
+}
+
+function aggiungiDevice() {
+  const inp = document.getElementById('nuovo-device');
+  const label = (inp.value || '').trim();
+  if (!label) return;
+  const icona = document.getElementById('nuovo-device-tipo').value;
+  DEVICE_NOTI.push({ id: idDisponibile(label), label, icona, condiviso: icona === '📱' });
+  salvaAnagraficaDevice();
+  mostraGestioneIdentita();
+}
+
+function rinominaDevice(i, label) {
+  label = (label || '').trim();
+  if (!label || !DEVICE_NOTI[i]) return;
+  DEVICE_NOTI[i].label = label;           // l'id resta quello di sempre
+  if (deviceCorrente && deviceCorrente.id === DEVICE_NOTI[i].id) deviceCorrente = DEVICE_NOTI[i];
+  salvaAnagraficaDevice();
+  aggiornaBadgeIdentita();
+  mostraGestioneIdentita();
+}
+
+function togliDevice(i) {
+  const d = DEVICE_NOTI[i];
+  if (!d) return;
+  if (DEVICE_NOTI.length <= 1) { showToast('Deve restare almeno un dispositivo'); return; }
+  if (deviceCorrente && deviceCorrente.id === d.id) { showToast('Non puoi togliere il dispositivo su cui stai lavorando'); return; }
+  if (!confirm(`Togliere "${d.label}" dall'elenco?\n\nLo storico che ha registrato resta intatto.`)) return;
+  DEVICE_NOTI.splice(i, 1);
+  salvaAnagraficaDevice();
+  mostraGestioneIdentita();
 }
 
 function chiudiIdentita() {
