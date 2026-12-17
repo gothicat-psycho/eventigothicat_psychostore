@@ -741,6 +741,13 @@
           <span style="font-size:11px;color:var(--text3)">Scarica tutto il tessile rimasto su Tour: sono i pezzi del reso inseriti a mano il 10/09, già ricontati nell'inventario Napoli del 02/12</span>
         </div>
         <div id="azzera-tour-content"></div>
+        <div class="sep"></div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div style="font-size:13px;color:var(--text2)">Manutenzione database:</div>
+          <button class="btn btn-sm" style="border-color:var(--accent);color:var(--accent)" onclick="migraRegistriSuCollezioni()">🗜️ Sposta i registri nelle collezioni</button>
+          <span style="font-size:11px;color:var(--text3)">Alleggerisce il documento principale, che è al 64% del limite Firebase. Da fare una volta sola, quando tutti i device hanno questa versione</span>
+        </div>
+        <div id="migra-registri-esito"></div>
       </div>
     </div>
 
@@ -1613,7 +1620,7 @@ const TAGLIE_CANOTTE = ['XS','S','M','L','XL','2XL','3XL'];
 // stessa colonna anche se una categoria ha taglie in più (es. XS o 4XL/5XL).
 const MASTER_TAGLIE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
 const CAT_ALLINEABILI = ['tshirt_uomo','tshirt_donna','canotte','felpe'];
-const VERSION = '4.2.0'; // aggiornare ad ogni modifica
+const VERSION = '5.0.1'; // aggiornare ad ogni modifica
 
 // Categorie prodotto con le loro proprietà
 const TAGLIE_DONNA = ['S','M','L','XL','2XL']; // donna: S to 2XL
@@ -1900,6 +1907,69 @@ let _shopifyPrimoCaricamento = true;
 // (li scrive la funzione cloud). Restano separati da db.movimentiAcc (documento principale),
 // quindi non vengono mai sovrascritti dal salvataggio del gestionale: getAccStock li somma.
 const ACC_SHOP_COL = firestore.collection('movimentiAccShopify');
+
+// ─────────────────────────────────────────────
+// REGISTRI SU COLLEZIONE (v5.0.0)
+// Un documento Firestore non può superare 1 MB. I registri che crescono e non
+// si accorciano mai — i movimenti accessori e gli snapshot evento — stavano
+// dentro il documento principale e lo avevano portato al 64%: gli snapshot da
+// soli pesano ~73 KB l'uno, quindi una stagione di festival avrebbe sfondato
+// il limite e le scritture avrebbero iniziato a FALLIRE.
+// Ora stanno in collezioni, un documento per record, come già movimenti e
+// vendite. Il vantaggio non è solo lo spazio: prima ogni rettifica di un
+// accessorio riscriveva su Firebase l'intero registro da 372 KB, adesso
+// scrive duecento byte.
+// Per aggiungere un registro in futuro (ordini Cold Print, schede di
+// lavorazione...) basta una riga qui: caricamento, migrazione e
+// sincronizzazione lo prendono da sé.
+// ─────────────────────────────────────────────
+const ACC_COL  = firestore.collection('movimentiAcc');
+const SNAP_COL = firestore.collection('snapshots');
+const REGISTRI = [
+  { campo: 'movimentiAcc', col: ACC_COL,  etichetta: 'movimenti accessori' },
+  { campo: 'snapshots',    col: SNAP_COL, etichetta: 'snapshot evento' },
+];
+function registroDi(campo) { return REGISTRI.find(r => r.campo === campo); }
+
+// Salva un singolo record di registro (e avvisa l'altro device).
+function salvaRecordRegistro(campo, rec) {
+  const r = registroDi(campo);
+  if (!r) return Promise.resolve();
+  timbraRecord(rec);
+  segnalaModifica(campo === 'snapshots' ? 'gli snapshot evento' : 'gli accessori');
+  return r.col.doc(docKeyRecord(rec)).set(rec).catch(e => console.error('salvaRecordRegistro ' + campo + ':', e));
+}
+
+// Salva più record insieme, a blocchi (il batch Firestore ne regge 500).
+async function salvaRecordRegistroBatch(campo, records) {
+  const r = registroDi(campo);
+  if (!r || !records.length) return;
+  segnalaModifica(campo === 'snapshots' ? 'gli snapshot evento' : 'gli accessori');
+  const CHUNK = 450;
+  for (let i = 0; i < records.length; i += CHUNK) {
+    const batch = firestore.batch();
+    records.slice(i, i + CHUNK).forEach(rec => batch.set(r.col.doc(docKeyRecord(timbraRecord(rec))), rec));
+    try { await batch.commit(); } catch (e) { console.error('salvaRecordRegistroBatch ' + campo + ':', e); }
+  }
+}
+
+async function eliminaRecordRegistro(campo, rec) {
+  const r = registroDi(campo);
+  if (!r || !rec) return;
+  try {
+    const snap = await r.col.where('id', '==', rec.id).get();
+    if (snap.empty) { await r.col.doc(String(rec.id)).delete(); return; }
+    await Promise.all(snap.docs.map(d => d.ref.delete()));
+  } catch (e) { console.error('eliminaRecordRegistro ' + campo + ':', e); }
+}
+
+// Aggiunge un movimento accessori in memoria e lo restituisce, senza salvarlo:
+// chi chiama raccoglie i nuovi e li salva insieme con un batch solo.
+function nuovoMovAcc(dati) {
+    const m = timbraRecord(Object.assign({ id: db.nextMovAccId++ }, dati));
+  db.movimentiAcc.push(m);
+  return m;
+}
 let movAccShopify = [];
 let _unsubscribeAccShopify = null;
 let _accShopifyPrimo = true;
@@ -1947,7 +2017,11 @@ function avviaListeners() {
   _unsubscribeData = DOC_REF.onSnapshot(snap => {
     if (!snap.exists) return;
     const nuovi = snap.data();
-    const campiLeggeri = ['fornitori','loghi','ordini','eventi','movimentiAcc','accessori','nextFornId','nextLogoId','nextOrdId','nextMovId','nextVendId','nextMovAccId','nextEvId','snapshots','prezziCzk','blankArticoli','blankOrdini','nextBlankId','nextBlankOrdId','blankToppe','blankToppePrezzi','bacheca','nextBachecaId','correzioneNapoli140825','completamentoNapoli67','trasferimenti','nextTrId','puliziaTourResiduo0821','azzeramentoTour021226','inventarioCheck'];
+    // ATTENZIONE: 'movimentiAcc' e 'snapshots' NON vanno in questo elenco.
+    // Vivono in collezioni (v5.0.0) e nel documento il campo resta vuoto dopo
+    // la migrazione: lasciarli qui farebbe sovrascrivere il registro in memoria
+    // con un array vuoto a ogni scatto del listener.
+    const campiLeggeri = ['fornitori','loghi','ordini','eventi','accessori','nextFornId','nextLogoId','nextOrdId','nextMovId','nextVendId','nextMovAccId','nextEvId','prezziCzk','blankArticoli','blankOrdini','nextBlankId','nextBlankOrdId','blankToppe','blankToppePrezzi','bacheca','nextBachecaId','correzioneNapoli140825','completamentoNapoli67','trasferimenti','nextTrId','puliziaTourResiduo0821','azzeramentoTour021226','inventarioCheck'];
     campiLeggeri.forEach(k => { if (nuovi[k] !== undefined) db[k] = nuovi[k]; });
     invalidateAll();
     updateFooter();
@@ -2114,6 +2188,20 @@ async function loadDB() {
     ]);
     db.vendite = vendSnap.docs.map(d => d.data());
     db.movimenti = movSnap.docs.map(d => d.data());
+
+    // Registri su collezione. Finché la migrazione non è stata fatta la
+    // collezione è vuota e si tiene quello che c'è nel documento: così una
+    // versione nuova convive con una vecchia ancora aperta su un altro device.
+    await Promise.all(REGISTRI.map(async r => {
+      try {
+        const snap = await r.col.orderBy('id').get();
+        if (!snap.empty) db[r.campo] = snap.docs.map(d => d.data());
+        else if (!Array.isArray(db[r.campo])) db[r.campo] = [];
+      } catch (e) {
+        console.warn('Registro ' + r.campo + ' non letto:', e);
+        if (!Array.isArray(db[r.campo])) db[r.campo] = [];
+      }
+    }));
     invalidateStockIndex();
 
     // Aggiorna il baseline dei dati sani SOLO se abbiamo letto dal server
@@ -2295,12 +2383,33 @@ async function aggiornaDaRemoto() {
       db.vendite.push(v); vistiVen.add(k); nVen++;
     });
     db.movimenti.sort((a, b) => (a.id || 0) - (b.id || 0));
+
+    // Stessa logica per i registri su collezione: solo i record più recenti
+    // di quelli che ho già. Aggiungendo un registro alla tabella REGISTRI,
+    // la sincronizzazione lo prende senza altre modifiche.
+    let nReg = 0;
+    await Promise.all(REGISTRI.map(async r => {
+      if (!Array.isArray(db[r.campo])) db[r.campo] = [];
+      const maxId = db[r.campo].reduce((a, x) => Math.max(a, x.id || 0), 0);
+      const visti = new Set(db[r.campo].map(x => x.id + '|' + (x.device || '')));
+      try {
+        const snap = await r.col.where('id', '>', maxId).get();
+        snap.docs.forEach(d => {
+          const rec = d.data();
+          const k = rec.id + '|' + (rec.device || '');
+          if (visti.has(k)) return;
+          db[r.campo].push(rec); visti.add(k); nReg++;
+        });
+        db[r.campo].sort((a, b) => (a.id || 0) - (b.id || 0));
+      } catch (e) { console.warn('Sync registro ' + r.campo + ':', e); }
+    }));
+
     invalidateStockIndex();
     invalidateAll();
     ridisegnaSezioneAttiva();
     _modificheRemote = [];
     mostraBannerSync();
-    showToast(`✓ Aggiornato — ${nMov} movimenti, ${nVen} vendite`);
+    showToast(`✓ Aggiornato — ${nMov} movimenti, ${nVen} vendite${nReg ? ', ' + nReg + ' accessori' : ''}`);
   } catch (e) {
     console.error('aggiornaDaRemoto:', e);
     showToast('Errore aggiornamento — provo con una ricarica completa');
@@ -3105,6 +3214,58 @@ async function eseguiAzzeraTour() {
     console.error('Errore azzeramento Tour:', e);
     showSyncStatus('⚠️ Errore salvataggio — riprova', true);
     if (el) el.innerHTML = `<div style="margin-top:10px;padding:10px 14px;background:#FCEBEB;border-radius:var(--radius);color:#791F1F;font-size:13px">⚠️ Errore nel salvataggio: ricarica la pagina e verifica lo stock Tour prima di riprovare.</div>`;
+  }
+}
+
+// Sposta i due registri dal documento principale alle collezioni. Copia,
+// RILEGGE dal server per contare, e solo se i conti tornano svuota il campo
+// nel documento. Se qualcosa non torna si ferma lasciando tutto com'era:
+// nel peggiore dei casi i dati stanno in due posti, mai in nessuno.
+async function migraRegistriSuCollezioni() {
+  const stato = document.getElementById('migra-registri-esito');
+  const scrivi = (html) => { if (stato) stato.innerHTML = html; };
+
+  const daFare = REGISTRI.map(r => ({ r, righe: Array.isArray(db[r.campo]) ? db[r.campo] : [] }))
+                         .filter(x => x.righe.length > 0);
+  // Dopo la migrazione i registri restano in memoria (servono allo stock): è
+  // il campo nel DOCUMENTO a essere vuoto. Quindi "già fatto" lo dice il flag,
+  // non la lunghezza dell'array, altrimenti rilanciarla ricopierebbe tutto.
+  if (db.registriMigrati || !daFare.length) {
+    scrivi(`<div style="margin-top:10px;padding:10px 14px;background:#EAF3DE;border-radius:var(--radius);color:#27500A;font-size:13px">✓ Già fatto: i registri sono nelle collezioni e il documento è leggero.</div>`);
+    return;
+  }
+  const riepilogo = daFare.map(x => `  • ${x.righe.length} ${x.r.etichetta}`).join('\n');
+  if (!confirm(`Spostare i registri dal documento principale alle collezioni?\n\n${riepilogo}\n\nPrima scarico un backup. Lo stock e i numeri non cambiano: cambia solo dove sono scritti.\n\nIMPORTANTE: tutti i device devono già avere questa versione.`)) return;
+
+  scaricaBackupLocale(true);
+  await new Promise(r => setTimeout(r, 800));
+
+  try {
+    for (const { r, righe } of daFare) {
+      scrivi(`<div style="margin-top:10px;padding:10px 14px;background:var(--surface2);border-radius:var(--radius);font-size:13px">Copio ${righe.length} ${r.etichetta}...</div>`);
+      await salvaRecordRegistroBatch(r.campo, righe);
+      // Verifica: rileggo dal server e conto prima di cancellare qualcosa.
+      const snap = await r.col.get();
+      if (snap.size < righe.length) {
+        throw new Error(`${r.etichetta}: copiati ${snap.size} su ${righe.length}`);
+      }
+    }
+    // Solo adesso si svuota il documento.
+    const vuoti = {};
+    daFare.forEach(({ r }) => vuoti[r.campo] = []);
+    vuoti.registriMigrati = true;
+    await saveDBFields(vuoti, 'i registri');
+    db.registriMigrati = true;
+
+    const tot = daFare.reduce((a, x) => a + x.righe.length, 0);
+    scrivi(`<div style="margin-top:10px;padding:12px 14px;background:#EAF3DE;border-radius:var(--radius);color:#27500A;font-size:13px">
+      ✓ Spostati ${tot} record. Il documento principale è passato da ~650 KB a poche decine: adesso c'è spazio per Cold Print.</div>`);
+    showToast(`✓ ${tot} record spostati nelle collezioni`);
+  } catch (e) {
+    console.error('Migrazione registri:', e);
+    scrivi(`<div style="margin-top:10px;padding:12px 14px;background:#FCEBEB;border-radius:var(--radius);color:#791F1F;font-size:13px">
+      ⚠️ Migrazione interrotta: ${e.message}.<br>Non è stato cancellato nulla — i dati sono ancora al loro posto. Riprova, o mandami il backup appena scaricato.</div>`);
+    showSyncStatus('Migrazione non completata', true);
   }
 }
 
@@ -5125,16 +5286,20 @@ async function faiSnapshot(eventoId, tipo) {
 
   // Controlla se esiste già uno snapshot dello stesso tipo
   const esistente = (db.snapshots||[]).find(s => s.eventoId === eventoId && s.tipo === tipo);
+  let daEliminare = null;
   if (esistente) {
     const conf = confirm(`Esiste già uno snapshot di ${tipo} per ${ev.nome} del ${new Date(esistente.data).toLocaleDateString('it')}.\nVuoi sovrascriverlo?`);
     if (!conf) return;
+    daEliminare = esistente;
     db.snapshots = (db.snapshots||[]).filter(s => !(s.eventoId === eventoId && s.tipo === tipo));
   }
 
   if (!db.snapshots) db.snapshots = [];
   const snap = creaSnapshot(eventoId, tipo);
   db.snapshots.push(snap);
-  await saveDBFields({ snapshots: db.snapshots });
+  // Uno snapshot pesa ~70 KB: va in collezione, non nel documento principale.
+  if (daEliminare) await eliminaRecordRegistro('snapshots', daEliminare);
+  await salvaRecordRegistro('snapshots', snap);
 
   const nLoghi = Object.keys(snap.stock).length;
   const nAcc = Object.keys(snap.accessori).length;
@@ -5421,6 +5586,7 @@ async function trasferimentoTotale() {
   if (!confirm(`Sposta TUTTO lo stock di ${magLabel(da)} (${totale} righe) a ${magLabel(a)}?\n\nData: ${data}\nNota: ${note}`)) return;
 
   const nuoviMov = [];
+  const _nuoviAcc = [];   // raccolti qui e salvati in blocco sulla collezione
 
   // Movimenti tessile
   items.forEach(it => {
@@ -5432,10 +5598,8 @@ async function trasferimentoTotale() {
 
   // Movimenti accessori
   accItems.forEach(it => {
-    if (!db.movimentiAcc) db.movimentiAcc = [];
-    if (!db.nextMovAccId) db.nextMovAccId = 1;
-    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.catId, mag: da, magazzino: da, qty: it.qty, tipo: 'scarico', data, note }));
-    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.catId, mag: a, magazzino: a, qty: it.qty, tipo: 'carico', data, note }));
+        _nuoviAcc.push(nuovoMovAcc({ catId: it.catId, mag: da, magazzino: da, qty: it.qty, tipo: 'scarico', data, note }));
+    _nuoviAcc.push(nuovoMovAcc({ catId: it.catId, mag: a, magazzino: a, qty: it.qty, tipo: 'carico', data, note }));
   });
 
   invalidateStockIndex();
@@ -5448,7 +5612,8 @@ async function trasferimentoTotale() {
 
   try {
     await saveMovimentiBatch(nuoviMov);
-    await saveDBFields({ nextMovId: db.nextMovId, movimentiAcc: db.movimentiAcc, nextMovAccId: db.nextMovAccId });
+    await saveDBFields({ nextMovId: db.nextMovId, nextMovAccId: db.nextMovAccId });
+    await salvaRecordRegistroBatch('movimentiAcc', _nuoviAcc);
     showToast(`✓ Tutto lo stock di ${magLabel(da)} spostato a ${magLabel(a)} — ${totale} righe`);
   } catch(e) {
     console.error('Errore batch trasferimento totale:', e);
@@ -5501,6 +5666,7 @@ async function rientroRapido(destinazione) {
   if (!confirm(`Sposta TUTTO lo stock Tour (${totale} righe) a ${destLabel}?\n\nData: ${data}\nNota: ${note}`)) return;
 
   const nuoviMov = [];
+  const _nuoviAcc = [];   // raccolti qui e salvati in blocco sulla collezione
 
   // Movimenti tessile
   items.forEach(it => {
@@ -5512,10 +5678,8 @@ async function rientroRapido(destinazione) {
 
   // Movimenti accessori
   accItems.forEach(it => {
-    if (!db.movimentiAcc) db.movimentiAcc = [];
-    if (!db.nextMovAccId) db.nextMovAccId = 1;
-    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.catId, mag: 'tour', magazzino: 'tour', qty: it.qty, tipo: 'scarico', data, note }));
-    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.catId, mag: destinazione, magazzino: destinazione, qty: it.qty, tipo: 'carico', data, note }));
+        _nuoviAcc.push(nuovoMovAcc({ catId: it.catId, mag: 'tour', magazzino: 'tour', qty: it.qty, tipo: 'scarico', data, note }));
+    _nuoviAcc.push(nuovoMovAcc({ catId: it.catId, mag: destinazione, magazzino: destinazione, qty: it.qty, tipo: 'carico', data, note }));
   });
 
   invalidateStockIndex();
@@ -5526,7 +5690,8 @@ async function rientroRapido(destinazione) {
 
   try {
     await saveMovimentiBatch(nuoviMov);
-    await saveDBFields({ nextMovId: db.nextMovId, movimentiAcc: db.movimentiAcc, nextMovAccId: db.nextMovAccId });
+    await saveDBFields({ nextMovId: db.nextMovId, nextMovAccId: db.nextMovAccId });
+    await salvaRecordRegistroBatch('movimentiAcc', _nuoviAcc);
     showToast(`✓ Tutto lo stock Tour spostato a ${destLabel} — ${totale} righe`);
   } catch(e) {
     console.error('Errore batch rientro:', e);
@@ -6825,10 +6990,11 @@ function updatePendingBanner() {
 }
 
 async function trySaveVenditaPayload(payload) {
-  const { vendita, movimenti, fieldsUpdate } = payload;
+  const { vendita, movimenti, movAcc, fieldsUpdate } = payload;
   await Promise.all([
     saveVendita(vendita),
     ...movimenti.map(m => saveMovimento(m)),
+    salvaRecordRegistroBatch('movimentiAcc', movAcc || []),
     saveDBFields(fieldsUpdate),
   ]);
 }
@@ -6927,11 +7093,11 @@ async function concludiVendita() {
 
   // Nuovi movimenti da salvare
   const nuoviMovimenti = [];
+  const _nuoviAcc = [];   // raccolti qui e salvati in blocco sulla collezione
+
   scontrino.forEach(it => {
     if (it.isAccessorio) {
-      if (!db.movimentiAcc) db.movimentiAcc = [];
-      if (!db.nextMovAccId) db.nextMovAccId = 1;
-      db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: it.accCatId, mag: ev.magazzino, magazzino: ev.magazzino, qty: it.qty||1, tipo: 'scarico', data: now.toISOString().split('T')[0], note: 'Vendita' }));
+            _nuoviAcc.push(nuovoMovAcc({ catId: it.accCatId, mag: ev.magazzino, magazzino: ev.magazzino, qty: it.qty||1, tipo: 'scarico', data: now.toISOString().split('T')[0], note: 'Vendita' }));
     } else {
       const mov = { id: db.nextMovId++, logoId: it.logoId, catId: it.catId, taglia: it.taglia, qty: it.qty||1, tipo: 'scarico', magazzino: ev.magazzino, vendita: true, data: now.toISOString().split('T')[0] };
       db.movimenti.push(mov);
@@ -6957,8 +7123,8 @@ async function concludiVendita() {
   if (mpElReset && mpElReset.value !== 'cashless') mpElReset.value = 'pos';
 
   // Salvataggio Firebase in background — con coda di sicurezza se fallisce
-  const fieldsUpdate = { nextVendId: db.nextVendId, nextMovId: db.nextMovId, movimentiAcc: db.movimentiAcc, nextMovAccId: db.nextMovAccId };
-  const payload = { vendita: nuovaVendita, movimenti: nuoviMovimenti, fieldsUpdate };
+  const fieldsUpdate = { nextVendId: db.nextVendId, nextMovId: db.nextMovId, nextMovAccId: db.nextMovAccId };
+  const payload = { vendita: nuovaVendita, movimenti: nuoviMovimenti, movAcc: _nuoviAcc, fieldsUpdate };
   trySaveVenditaPayload(payload).catch(e => {
     console.error('Errore salvataggio vendita, aggiunta a coda pendenti:', e);
     addPendingSale(payload);
@@ -7900,10 +8066,9 @@ async function confermaConversioneTeliMare() {
   const logo = getLogo(logoId);
   const data = today();
   const note = 'Conversione Teli Mare da accessorio a prodotto per logo';
+  const _nuoviAcc = [];   // raccolti qui e salvati in blocco sulla collezione
 
-  if (!db.movimentiAcc) db.movimentiAcc = [];
-  if (!db.nextMovAccId) db.nextMovAccId = 1;
-  db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId: 'telimare', mag, magazzino: mag, qty, tipo: 'scarico', data, note }));
+    _nuoviAcc.push(nuovoMovAcc({ catId: 'telimare', mag, magazzino: mag, qty, tipo: 'scarico', data, note }));
 
   const m = {
     id: db.nextMovId++,
@@ -7922,7 +8087,8 @@ async function confermaConversioneTeliMare() {
   try {
     await Promise.all([
       saveMovimento(m),
-      saveDBFields({ nextMovId: db.nextMovId, movimentiAcc: db.movimentiAcc, nextMovAccId: db.nextMovAccId }),
+      saveDBFields({ nextMovId: db.nextMovId, nextMovAccId: db.nextMovAccId }),
+      salvaRecordRegistroBatch('movimentiAcc', _nuoviAcc),
     ]);
   } catch (e) {
     console.error('Errore salvataggio conversione teli mare:', e);
@@ -8031,10 +8197,10 @@ async function registraMovAccessori() {
   const tipo = document.getElementById('acc-tipo').value;
   if (qty <= 0) { showToast('Inserisci una quantità valida', 'red'); return; }
   if (tipo === 'scarico' && getAccStock(catId, mag) < qty) { showToast('Stock insufficiente', 'red'); return; }
-  if (!db.movimentiAcc) db.movimentiAcc = [];
-  if (!db.nextMovAccId) db.nextMovAccId = 1;
-  db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId, mag, magazzino: mag, qty, tipo, data: today(), note: '' }));
-  await saveDBFields({ movimentiAcc: db.movimentiAcc, nextMovAccId: db.nextMovAccId });
+  const _nuoviAcc = [];   // raccolti qui e salvati in blocco sulla collezione
+    _nuoviAcc.push(nuovoMovAcc({ catId, mag, magazzino: mag, qty, tipo, data: today(), note: '' }));
+  await saveDBFields({ nextMovAccId: db.nextMovAccId });
+  await salvaRecordRegistroBatch('movimentiAcc', _nuoviAcc);
   document.getElementById('acc-qty').value = '';
   aggiornaCellaStockAccessori(catId);
   showToast('Movimento registrato');
@@ -8054,13 +8220,13 @@ function rettificaAccStock(catId, mag, el) {
     if (isNaN(nuovo) || nuovo < 0) { el.innerHTML = orig; return; }
     if (nuovo === attuale) { el.innerHTML = orig; return; }
     const delta = nuovo - attuale;
-    if (!db.movimentiAcc) db.movimentiAcc = [];
-    if (!db.nextMovAccId) db.nextMovAccId = 1;
-    db.movimentiAcc.push(timbraRecord({ id: db.nextMovAccId++, catId, mag, magazzino: mag, qty: Math.abs(delta), tipo: delta > 0 ? 'carico' : 'scarico', data: today(), note: 'Rettifica manuale' }));
+    const _nuoviAcc = [];   // raccolti qui e salvati in blocco sulla collezione
+        _nuoviAcc.push(nuovoMovAcc({ catId, mag, magazzino: mag, qty: Math.abs(delta), tipo: delta > 0 ? 'carico' : 'scarico', data: today(), note: 'Rettifica manuale' }));
     aggiornaCellaStockAccessori(catId);
     renderAccTour();
     showToast(`Stock aggiornato: ${attuale} → ${nuovo}`);
-    saveDBFields({ movimentiAcc: db.movimentiAcc, nextMovAccId: db.nextMovAccId })
+    saveDBFields({ nextMovAccId: db.nextMovAccId }),
+    salvaRecordRegistroBatch('movimentiAcc', _nuoviAcc)
       .catch(e => { console.error('Errore salvataggio:', e); showSyncStatus('Errore salvataggio!', true); });
   }
   input.addEventListener('blur', conferma);
@@ -8291,12 +8457,18 @@ function mostraLoginCollaboratore() {
 // `condiviso` e richiede conferma quando si riapre dopo molte ore.
 // ─────────────────────────────────────────────
 const PERSONE = ['Matteo', 'Adriano', 'Carlotta'];
+// Nota sugli `id`: NON vanno cambiati anche quando cambia l'etichetta.
+// L'id è salvato nel localStorage di ogni device, finisce nella chiave dei
+// documenti Firestore (docKeyRecord) ed è timbrato su ogni record storico.
+// Per questo 'pc-adriano' resta così com'è pur essendo, in realtà, il
+// secondo Mac di Adriano (quello di casa): cambiarlo farebbe perdere
+// l'identità a quel device e scollegherebbe lo storico già registrato.
 const DEVICE_NOTI = [
-  { id: 'mac-matteo',   label: 'Mac Matteo',             icona: '💻', persona: 'Matteo' },
-  { id: 'pc-carlotta',  label: 'PC Carlotta',            icona: '🖥️', persona: 'Carlotta' },
-  { id: 'mac-adriano',  label: 'Mac Adriano',            icona: '💻', persona: 'Adriano' },
-  { id: 'pc-adriano',   label: 'PC Adriano',             icona: '🖥️', persona: 'Adriano' },
-  { id: 'tablet',       label: 'Tablet Adriano/Matteo',  icona: '📱', condiviso: true },
+  { id: 'mac-matteo',   label: 'Mac Matteo',                  icona: '💻', persona: 'Matteo' },
+  { id: 'pc-carlotta',  label: 'PC Carlotta',                 icona: '🖥️', persona: 'Carlotta' },
+  { id: 'mac-adriano',  label: 'Mac Adriano — laboratorio',   icona: '💻', persona: 'Adriano' },
+  { id: 'pc-adriano',   label: 'Mac Adriano — casa',          icona: '💻', persona: 'Adriano' },
+  { id: 'tablet',       label: 'Tablet Adriano/Matteo',       icona: '📱', condiviso: true },
 ];
 // Ogni scheda aperta ha la sua sessione: serve a distinguere "l'ho fatto io
 // qui" da "l'ho fatto io sull'altro device", che per le notifiche è diverso.
